@@ -1,0 +1,35 @@
+# Build artifacts and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Runtime and session logs
+*.log
+logs/
+*.out
+
+# Environment and sensitive files
+.env
+.env.*
+.env.local
+!.env.example
+.local/
+*.pem
+*.key
+
+# Task execution artifacts and work orders
+tasks/work-orders/*
+tasks/handoffs/*
+!tasks/examples/**
+
+# Operating System and IDE noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

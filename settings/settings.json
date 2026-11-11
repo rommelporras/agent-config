@@ -1,0 +1,58 @@
+{
+  "model": "Gemini 3.8 Flash (High)",
+  "permissions": {
+    "allow": [
+      "command(ls)",
+      "command(ls *)",
+      "command(cat *)",
+      "command(find *)",
+      "command(grep *)",
+      "command(git status)",
+      "command(git diff *)",
+      "command(git log *)",
+      "command(git ls-files)",
+      "command(git branch *)",
+      "command(git checkout *)",
+      "command(pytest *)",
+      "command(python3 -m unittest *)",
+      "command(ruff check *)",
+      "command(npm test)",
+      "command(wc *)",
+      "command(stat *)",
+      "command(jq *)"
+    ],
+    "ask": [
+      "command(git commit *)",
+      "command(git push *)",
+      "command(npm install *)",
+      "command(pip install *)",
+      "command(docker run *)",
+      "command(docker build *)"
+    ],
+    "deny": [
+      "command(sudo *)",
+      "command(rm -rf /*)",
+      "command(rm -rf /)",
+      "command(:(){ :|:& };:)",
+      "command(dd *)",
+      "command(dd if=/dev/zero *)",
+      "command(mkfs *)",
+      "command(mkfs.* *)",
+      "command(shutdown *)",
+      "command(reboot *)",
+      "command(git push --force *)",
+      "command(*terraform apply*)",
+      "command(*kubectl apply*)"
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "$HOME/personal/antigravity-config/statusline/statusline.sh",
+    "enabled": true
+  },
+  "trustedWorkspaces": [
+    "$HOME/personal/antigravity-config",
+    "$HOME/personal",
+    "$HOME/work"
+  ]
+}

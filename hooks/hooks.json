@@ -1,0 +1,63 @@
+{
+  "session-validator": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "$HOME/personal/antigravity-config/hooks/scripts/session_start.sh",
+        "timeout": 15
+      }
+    ]
+  },
+  "safety-filter": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/personal/antigravity-config/hooks/scripts/pre_tool_safety.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/personal/antigravity-config/hooks/scripts/post_tool_audit.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "execution-guard": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "$HOME/personal/antigravity-config/hooks/scripts/pre_invocation_guard.sh",
+        "timeout": 15
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "$HOME/personal/antigravity-config/hooks/scripts/post_invocation_check.sh",
+        "timeout": 15
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "$HOME/personal/antigravity-config/hooks/scripts/stop_validator.sh",
+        "timeout": 15
+      }
+    ]
+  }
+}

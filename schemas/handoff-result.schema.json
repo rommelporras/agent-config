@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AntigravityHandoffResult",
+  "description": "Schema for structured JSON handoffs and execution results produced by Antigravity CLI",
+  "type": "object",
+  "required": [
+    "taskId",
+    "status",
+    "observation",
+    "logicChain",
+    "caveats",
+    "conclusion",
+    "verificationMethod"
+  ],
+  "properties": {
+    "taskId": {
+      "type": "string",
+      "description": "Unique task identifier corresponding to the originating work order"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "DONE",
+        "DONE_WITH_CONCERNS",
+        "BLOCKED"
+      ],
+      "description": "Terminal status of the delegated offload task"
+    },
+    "observation": {
+      "type": "string",
+      "description": "Component 1: Observations, initial state, file paths, tool outputs, and error traces"
+    },
+    "logicChain": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Component 2: Step-by-step reasoning linking observations directly to the applied modifications"
+    },
+    "caveats": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Component 3: Uninvestigated edge cases, assumptions, platform constraints, or deferred items"
+    },
+    "conclusion": {
+      "type": "string",
+      "description": "Component 4: Final assessment and concise summary of the outcome"
+    },
+    "verificationMethod": {
+      "type": "string",
+      "description": "Component 5: Concrete, reproducible command(s) to independently verify the task"
+    },
+    "modifiedFiles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "List of files modified or created during task execution"
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Optional execution telemetry, timing, and model parameters",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false
+}
