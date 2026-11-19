@@ -28,7 +28,7 @@ Once installed via `./setup.sh`, Antigravity CLI automatically applies your glob
 
 1. **Launch `agy`** inside your target repository (defaults to **`Orchestrator (Neon)`**, **`agentMode: auto`**, and **`enableTerminalSandbox: true`**).
 2. **Conventions auto-discovered read-only**: Global `SessionStart` hook (`hooks/global-hooks.json`) + [engineering-standards.md](.agents/rules/engineering-standards.md) surface local `docs/context/Conventions.md` and `.kiro/steering/*.md` paths automatically without copying files into external repos.
-3. **Flip planner for complex changes**: Run `/model` and press `←`/`→` or `Tab` to switch the Planner between **`Neon`** (default daily driver) and **`Argon`** (shared base-layer refactors, tricky concurrency, security audits). Never pass `--effort` with Orchestrator.
+3. **Flip planner or brainstorm first**: Run `/model` (`←`/`→` or `Tab`) to switch Planner between **`Neon`** (default) and **`Argon`** (base-layer refactors, concurrency, audits); use `/grill-me` or the [design-spec](skills/design-spec/SKILL.md) skill to stress-test ideas and draft `docs/specs/` specs before coding. Never pass `--effort` with Orchestrator.
 4. **Independent review & retrospective**: Invoke `code-auditor` (`pro`, read-only `sandbox`) or `/ponytail-review` before committing; use `/learn` after single corrections or the propose-only [retro](skills/retro/SKILL.md) skill for full session audits.
 5. **Commit safely**: Run the [commit](skills/commit/SKILL.md) skill (`main`/`master` branch guard, secret & attribution scan, test gate, repo commit convention matching, never auto-pushes).
 
@@ -57,6 +57,7 @@ antigravity-config/
 ├── settings/settings.json               # Orchestrator (Neon), auto mode, sandbox, Deny > Ask > Allow
 ├── skills/
 │   ├── commit/SKILL.md                  # Conventional commit + branch/secret/test gate
+│   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec gate
 │   └── retro/SKILL.md                   # Propose-only transcript & harness audit skill
 ├── statusline/statusline.sh             # ANSI statusline with active model + subagent count
 ├── tests/
@@ -75,7 +76,7 @@ antigravity-config/
 
 | Document | Focus |
 |---|---|
-| [Cheatsheet](docs/cheatsheet.md) | Daily CLI flags, `/model` planner toggle, `code-auditor`, `commit`, `retro`, `/learn`, Ponytail, `run_workflow`, `/swarm`, and check commands. |
+| [Cheatsheet](docs/cheatsheet.md) | Daily CLI flags, `/model` planner toggle, `/grill-me`, `/boost`, `design-spec`, `code-auditor`, `commit`, `retro`, `/learn`, Ponytail, `run_workflow`, `/swarm`, and check commands. |
 | [Orchestration & Models Guide](docs/orchestration-and-models.md) | AGY v1.5.12 model roster (`Orchestrator`, Gemini 4, 3.8 Flash, Claude 5.5), 4-tier orchestration spectrum, and quota failover. |
 | [Architecture & Safety Guide](docs/architecture-and-safety.md) | 3-tier config hierarchy, global vs. workspace scope, hook protojson contracts, OS sandbox, SRE deny matrix, and test suite. |
 

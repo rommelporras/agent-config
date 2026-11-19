@@ -560,7 +560,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertGreater(len(body.strip()), 100)
 
         skill_dirs = sorted(p.name for p in (PROJECT_ROOT / "skills").iterdir() if p.is_dir())
-        self.assertEqual(skill_dirs, ["commit", "retro"])
+        self.assertEqual(skill_dirs, ["commit", "design-spec", "retro"])
         for skill_name in skill_dirs:
             skill_path = PROJECT_ROOT / "skills" / skill_name / "SKILL.md"
             self.assertLessEqual(skill_path.stat().st_size, 15000)

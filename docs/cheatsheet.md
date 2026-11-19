@@ -18,6 +18,8 @@ One-page operational reference for `agy` v1.5.12+, Orchestrator model switching,
 | `agy --output-format json` | Emit structured JSON (`finished_reason` on early stop) | `agy -p "Audit" --output-format json --json-schema s.json` |
 | `/model` (`←`/`→` or `Tab`) | Toggle Orchestrator planner (`Planner [Neon] Argon`) inside TUI | `/model` |
 | `/plan` | Enter read-only planning before edits (`exit_plan_mode`) | `/plan Refactor health checks` |
+| `/grill-me` | Interactive design interview to resolve tradeoffs before planning | `/grill-me Split health checks` |
+| `/boost` | Deep multi-perspective reasoning and rigorous verification | `/boost Audit shared base refactor` |
 | `agy agents` / `agy models` | List discovered custom agents / live account models | `agy agents` |
 | `agy changelog` | Read Antigravity CLI release notes | `agy changelog \| head -n 60` |
 
@@ -28,6 +30,7 @@ One-page operational reference for `agy` v1.5.12+, Orchestrator model switching,
 | Tool / Command | When to Use | What It Does |
 |---|---|---|
 | `code-auditor` | Before finishing non-trivial work | Read-only `pro` agent (`sandbox`) running linters, tests, edge-case & doc-sync review. |
+| `design-spec` skill | Brainstorming or authoring a `docs/specs/` spec | Enforces a no-code gate, 3-assumption stress test, `docs/specs/` spec, and `code-auditor` critique. |
 | `/ponytail` (`lite\|full\|ultra`) | Everyday implementation | Keeps diffs minimal (`full` default); use `ultra` to push back on bloat. |
 | `/ponytail-review` | Before committing | Reviews diff correctness, load/edge behavior, missing tests, and over-engineering. |
 | `/ponytail-audit` | Periodic repo cleanup | One-shot repo-wide scan for bugs, security holes, slow paths, and dead code. |
