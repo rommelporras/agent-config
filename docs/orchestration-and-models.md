@@ -6,29 +6,13 @@ How **Antigravity Orchestrator** works, which model or orchestration tier to cho
 
 ## 1. How Antigravity Orchestrator Works
 
-Instead of sending an entire session to one static model, **Orchestrator** pairs a deep-reasoning planner with **Gemini 4 Hydrogen** inside a single continuous conversation:
-
-```text
-                       NATIVE AGY ORCHESTRATOR LOOP
-┌────────────────────────────────────────────────────────────────────────┐
-│ PLANNER TIER: Gemini 4 Neon / Gemini 4 Argon / Gemini 4 Carbon         │
-│  • Read-only codebase exploration & convention discovery               │
-│  • Produces concrete step-by-step plan & verification criteria         │
-│  • Re-plans dynamically via [plan review] when friction appears        │
-└──────────────────────────┬───────────────────────────▲─────────────────┘
-                           │ exit_plan_mode            │ enter_plan_mode
-                           ▼                           │ (2nd failure / scope change)
-┌──────────────────────────────────────────────────────┴─────────────────┐
-│ EXECUTOR TIER: Gemini 4 Hydrogen                                       │
-│  • Fast, accurate edits (`edit_file` / `write_file`)                   │
-│  • Runs tests, linters, and typecheckers inside `--sandbox`            │
-│  • Reports verbatim exit codes and outputs back to the planner         │
-└────────────────────────────────────────────────────────────────────────┘
-```
+**Orchestrator** pairs a deep-reasoning planner with **Gemini 4 Hydrogen** inside a single continuous conversation:
+- **Planner tier** (`Gemini 4 Neon` default, `Argon`, or `Carbon`): explores read-only, writes the step-by-step plan and verification criteria (`exit_plan_mode`), and re-plans via `enter_plan_mode` when invariants shift or verification fails twice.
+- **Executor tier** (`Gemini 4 Hydrogen`): applies surgical edits, runs tests and linters inside `--sandbox`, and reports verbatim outputs back to the planner.
 
 ### Selecting & Switching Planners
 - **Default**: [settings.json](../settings/settings.json) sets `"model": "Orchestrator (Neon)"` (`gemini-pro-orchestrator-neon`).
-- **Interactive `/model` menu (v1.5.10+)**: Available planners collapse into a single `Orchestrator` row (`Planner [Neon] Argon`); toggle with `←`/`→` or `Tab`.
+- **Interactive `/model` menu**: Available planners collapse into a single `Orchestrator` row (`Planner [Neon] Argon`); toggle with `←`/`→` or `Tab`.
 - **CLI flags / settings**: Always pass full display names (`"Orchestrator (Neon)"`) or exact slugs (`gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-g1-pro`).
 - **Effort rule**: Never pass `--effort` or `/effort` with Orchestrator models—Orchestrator manages planner/executor thinking budgets internally.
 
@@ -58,12 +42,12 @@ Instead of sending an entire session to one static model, **Orchestrator** pairs
 
 | Workload | Recommended Choice | Notes |
 |---|---|---|
-| **New feature / script / TDD suite** | `Orchestrator (Neon)` | Default; Neon plans boundaries + test cases, Hydrogen writes and runs `pytest`/`ruff`/`mypy`. |
+| **New feature / script / TDD suite** | `Orchestrator (Neon)` | Default; Neon plans boundaries + test cases, Hydrogen implements and verifies. |
 | **Shared base module / tricky refactor** | `Orchestrator (Argon)` | Flip Planner to `Argon` via `/model` + `Tab`; catches subtle caller regressions upfront. |
-| **Pre-commit independent code audit** | `code-auditor` (`pro`, `sandbox`) | Read-only second pair of eyes that cannot modify files. |
+| **Pre-commit audit or spec review** | `code-auditor` (`pro`, `sandbox`) | Read-only second pair of eyes that cannot modify files. |
 | **Mechanical `ruff`/`mypy` convergence** | `Gemini 4 Hydrogen (Medium)` | Skip planner overhead for pure syntax/type fix loops. |
 | **Quick codebase search / read-only Q&A** | Built-in `research` subagent | Read-only sandbox exploration without cluttering main context. |
-| **Multi-file independent fan-out** | `run_workflow` (Tier 3) | Parallel per-file analysis/edits returning strict JSON schemas. |
+| **Multi-file independent fan-out** | `run_workflow` (Tier 3) | Ask the agent to run parallel per-file analysis/edits returning strict JSON schemas. |
 | **Parallel multi-worker epic** | `/swarm` + `/swarm board` (Tier 4) | Use only for genuinely decoupled workstreams needing peer/verifier boards. |
 
 ---
@@ -72,25 +56,19 @@ Instead of sending an entire session to one static model, **Orchestrator** pairs
 
 Select the lightest tier that solves the task cleanly:
 
-1. **Tier 1 — Single-Session Orchestrator (`Orchestrator (Neon)` / `(Argon)`)**:
-   Default for **80%+** of tasks. Zero inter-agent prompt duplication, shared conversation memory, automatic Plan ↔ Execute loops.
-2. **Tier 2 — Headless CLI (`agy -p`)**:
-   Non-interactive single-turn runs for scripts/CI with `--mode auto --sandbox`, `--output-format json`, `--json-schema`, and `finished_reason` (`print_timeout`, `interrupted`, `error` in v1.4.11+).
-3. **Tier 3 — Dynamic Workflows (`run_workflow`, v1.5.9+)**:
-   Bundled Python script using `agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`, and `trajectory()`. Ideal when orchestration is naturally a loop over N files or review angles; assign `model="flash"` or `"flash_lite"` for wide fan-out and `"pro"` for synthesis.
-4. **Tier 4 — Native Swarms (`/swarm` / `/teamwork`, v1.5.5+)**:
-   *(Preview & quota heavy.)* Spawns independent workers collaborating on a shared message board with `/swarm board` (`alt+s`), `workspace:"share"` (copies uncommitted Git changes too, v1.5.5+) or `"branch"`, live `swarm{action:"model"}` failover, and app-data state isolation (`/teamwork` state lives under CLI app data dir, not `.agents/teamwork/`).
+1. **Tier 1 — Single-Session Orchestrator (`Orchestrator (Neon)` / `(Argon)`)**: Default for most tasks—shared conversation memory and automatic Plan ↔ Execute loops with zero inter-agent duplication.
+2. **Tier 2 — Headless CLI (`agy -p`)**: Non-interactive single-turn runs for scripts/CI with `--mode auto --sandbox`, `--output-format json`, `--json-schema`, and `finished_reason` (`print_timeout`, `interrupted`, `error`).
+3. **Tier 3 — Dynamic Workflows (`run_workflow`)**: Agent-invoked Python script using `agent()`, `parallel()`, `pipeline()`, `phase()`, `call_tool()`, and `trajectory()`; assign `model="flash"` or `"flash_lite"` for wide fan-out and `"pro"` for synthesis.
+4. **Tier 4 — Native Swarms (`/swarm` / `/teamwork`)**: *(Preview & quota heavy.)* Independent workers collaborating on a shared message board (`/swarm board` / `alt+s`), supporting `workspace:"share"` or `"branch"`, live `swarm{action:"model"}` failover, and app-data state isolation.
 
 ---
 
-## 5. Rate Limits & Quota Failover Playbook (v1.5.10+)
+## 5. Rate Limits & Quota Failover Playbook
 
-- **Automatic Transient Retry**: AGY CLI v1.5.10+ automatically waits and retries transient `429` / capacity delays up to **4 minutes** before failing a turn.
+- **Automatic Transient Retry**: AGY CLI automatically waits and retries transient `429` / capacity delays up to **4 minutes** before failing a turn.
 - **Hard Ceilings**: Weekly quota, prepaid balance, or spend-cap limits stop immediately. Step down smoothly without losing workspace changes:
   1. Preserve diffs if needed (`git diff > /tmp/in_flight.patch`).
   2. Step down the cascade: **`Orchestrator (Argon)` → `Orchestrator (Neon)` → `Gemini 4 Hydrogen (High/Medium)` → `Gemini 3.8 Flash (High)`**.
   3. Switch live via `/model`, ephemeral override (`agy --settings '{"model":"Gemini 4 Hydrogen (High)"}' -c`), or `swarm{action:"model", name:"<worker>", model:"gemini-4-hydrogen-high"}` inside swarms (never `kill` and re-`add` a quota-stalled worker).
 
----
-
-See also: [Cheatsheet](cheatsheet.md) · [Architecture & Safety Guide](architecture-and-safety.md)
+See also: [Cheatsheet](cheatsheet.md) · [Architecture & Safety](architecture-and-safety.md)

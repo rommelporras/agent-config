@@ -4,6 +4,7 @@ import getpass
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import stat
@@ -180,84 +181,116 @@ def expand_command_path(command: str) -> Path:
     prefix = "$HOME/personal/antigravity-config/"
     if command.startswith(prefix):
         return (PROJECT_ROOT / command[len(prefix) :]).resolve()
+    if command.startswith("./"):
+        return (PROJECT_ROOT / command[2:]).resolve()
     return Path(command.replace("$HOME", str(Path.home()))).resolve()
 
 
 class TestConfigsAndSchemas(unittest.TestCase):
-    """Verify settings, MCP, and hooks JSON configs conform to AGY v1.5.12 contracts."""
+    """Verify settings, MCP, and hooks JSON configs conform to AGY v1.5.12+ contracts."""
 
-    def test_settings_orchestrator_defaults_and_sre_denylist(self) -> None:
+    def test_settings_orchestrator_defaults_and_hardened_permissions(self) -> None:
         settings = json.loads((PROJECT_ROOT / "settings" / "settings.json").read_text(encoding="utf-8"))
         jsonschema.validate(instance=settings, schema=SETTINGS_SCHEMA)
         self.assertEqual(settings["model"], "Orchestrator (Neon)")
         self.assertEqual(settings["agentMode"], "auto")
         self.assertIs(settings["enableTerminalSandbox"], True)
+        self.assertEqual(settings["trustedWorkspaces"], [])
+        self.assertEqual(settings["statusLine"]["command"], "./statusline/statusline.sh")
 
         allowlist = settings["permissions"]["allow"]
-        self.assertNotIn("command(uv run *)", allowlist)
-        for scoped_uv in (
-            "command(uv run pytest *)",
+        for forbidden_allow in (
+            "command(uv run *)",
+            "command(cat *)",
+            "command(find *)",
+            "command(git branch *)",
+            "command(.venv/bin/ruff *)",
             "command(uv run ruff *)",
+        ):
+            self.assertNotIn(forbidden_allow, allowlist)
+        for required_allow in (
+            "command(git branch --show-current)",
+            "command(git diff)",
+            "command(git log)",
+            "command(git status *)",
+            "command(uv run pytest *)",
+            "command(uv run ruff check *)",
+            "command(uv run ruff format --check *)",
+            "command(.venv/bin/ruff check *)",
             "command(uv run mypy *)",
             "command(uv run bandit *)",
         ):
-            self.assertIn(scoped_uv, allowlist)
+            self.assertIn(required_allow, allowlist)
+
+        asklist = settings["permissions"]["ask"]
+        for required_ask in (
+            "command(git commit *)",
+            "command(git push *)",
+            "command(git switch *)",
+            "command(git branch -D *)",
+            "command(pip3 install *)",
+            "command(uv add *)",
+        ):
+            self.assertIn(required_ask, asklist)
 
         denylist = settings["permissions"]["deny"]
-        for expected in [
+        for stale_wildcard in (
+            "command(git push * main*)",
+            "command(git push * master*)",
+            "command(git -* push * main*)",
+            "command(git -* push * master*)",
+        ):
+            self.assertNotIn(stale_wildcard, denylist)
+
+        for expected_deny in (
             "command(sudo *)",
             "command(rm -rf /)",
+            "command(*rm *--no-preserve-root*)",
             "command(git push --force *)",
-            "command(git push * main*)",
+            "command(git push --force-with-lease*)",
+            "command(git push --force-if-includes*)",
+            "command(git push * main)",
+            "command(git push * *:main)",
+            "command(git push * *refs/heads/main)",
             "command(git push * +*)",
             "command(git -* push * +*)",
             "command(git clean -*f*)",
             "command(git clean --force*)",
+            "command(git reset --hard*)",
             "command(*terraform apply*)",
             "command(*terraform destroy*)",
+            "command(*terraform untaint*)",
+            "command(*terraform force-unlock*)",
             "command(*terraform state push*)",
             "command(*kubectl apply*)",
             "command(*kubectl delete*)",
             "command(*kubectl drain*)",
+            "command(*kubectl expose*)",
+            "command(*kubectl debug*)",
             "command(*helm install*)",
+            "command(*helm uninstall*)",
             "command(*aws * terminate-*)",
             "command(*aws * stop-*)",
             "command(*aws * invoke *)",
             "command(*aws * invoke)",
-        ]:
-            self.assertIn(expected, denylist)
+            "command(*aws *s3 rm *)",
+            "command(*aws *cloudformation deploy*)",
+            "command(*aws *secretsmanager get-secret-value*)",
+            "command(*aws *ssm get-parameter*)",
+            "command(*aws *ecr get-login-password*)",
+        ):
+            self.assertIn(expected_deny, denylist)
 
-    def test_mcp_config_valid_and_no_legacy_sse(self) -> None:
+    def test_mcp_config_valid_path_agnostic_and_no_legacy_sse(self) -> None:
         mcp = json.loads((PROJECT_ROOT / "mcp" / "mcp_config.json").read_text(encoding="utf-8"))
         jsonschema.validate(instance=mcp, schema=MCP_CONFIG_SCHEMA)
+        fs_args = mcp["mcpServers"]["filesystem"].get("args", [])
+        self.assertNotIn("$HOME/personal", fs_args)
         for name, spec in mcp["mcpServers"].items():
             url = spec.get("url", "")
             self.assertFalse(url.rstrip("/").endswith("/sse"), f"Unsupported /sse URL in {name}")
 
-    def _assert_hook_scripts_executable(self, hooks: Dict[str, Any]) -> None:
-        for spec in hooks.values():
-            for group_or_handler in spec.get("SessionStart", []):
-                script = expand_command_path(group_or_handler["command"])
-                self.assertTrue(script.is_file(), f"Missing hook script: {script}")
-                self.assertTrue(bool(script.stat().st_mode & stat.S_IXUSR), f"Not executable: {script}")
-            for event in ("PreToolUse", "PostToolUse"):
-                for group in spec.get(event, []):
-                    for handler in group["hooks"]:
-                        script = expand_command_path(handler["command"])
-                        self.assertTrue(script.is_file(), f"Missing hook script: {script}")
-                        self.assertTrue(bool(script.stat().st_mode & stat.S_IXUSR), f"Not executable: {script}")
-
-    def test_hooks_config_valid_executable_and_no_noops(self) -> None:
-        ws_hooks = json.loads((PROJECT_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-        jsonschema.validate(instance=ws_hooks, schema=HOOKS_CONFIG_SCHEMA)
-        self.assertGreater(len(ws_hooks), 0)
-        for spec in ws_hooks.values():
-            self.assertIn("PreToolUse", spec)
-            self.assertIn("PostToolUse", spec)
-            for forbidden in ("SessionStart", "PreInvocation", "PostInvocation", "Stop"):
-                self.assertNotIn(forbidden, spec)
-        self._assert_hook_scripts_executable(ws_hooks)
-
+    def test_global_hooks_valid_and_retired_files_absent(self) -> None:
         global_hooks = json.loads((PROJECT_ROOT / "hooks" / "global-hooks.json").read_text(encoding="utf-8"))
         jsonschema.validate(instance=global_hooks, schema=HOOKS_CONFIG_SCHEMA)
         self.assertGreater(len(global_hooks), 0)
@@ -265,7 +298,19 @@ class TestConfigsAndSchemas(unittest.TestCase):
             self.assertIn("SessionStart", spec)
             for forbidden in ("PreToolUse", "PostToolUse", "PreInvocation", "PostInvocation", "Stop"):
                 self.assertNotIn(forbidden, spec)
-        self._assert_hook_scripts_executable(global_hooks)
+            for handler in spec["SessionStart"]:
+                script = expand_command_path(handler["command"])
+                self.assertTrue(script.is_file(), f"Missing hook script: {script}")
+                self.assertTrue(bool(script.stat().st_mode & stat.S_IXUSR), f"Not executable: {script}")
+
+        for retired in (
+            "hooks/hooks.json",
+            "hooks/scripts/pre_tool_safety.sh",
+            "hooks/scripts/post_tool_audit.sh",
+            "GEMINI.md",
+            "tests/run_e2e_tests.sh",
+        ):
+            self.assertFalse((PROJECT_ROOT / retired).exists(), f"Retired file still present: {retired}")
 
 
 class TestLiveAgyValidation(unittest.TestCase):
@@ -286,19 +331,10 @@ class TestLiveAgyValidation(unittest.TestCase):
             shutil.copytree(PROJECT_ROOT / "skills", bundle / "skills")
             shutil.copytree(PROJECT_ROOT / "hooks" / "scripts", bundle / "scripts")
 
-            # Merge global-hooks.json + hooks.json and rewrite script paths to ./scripts/<name>
-            hooks_data: Dict[str, Any] = {}
-            for hook_file in ("global-hooks.json", "hooks.json"):
-                loaded = json.loads((PROJECT_ROOT / "hooks" / hook_file).read_text(encoding="utf-8"))
-                for key, spec in loaded.items():
-                    self.assertNotIn(key, hooks_data, f"Duplicate hook name {key} across hook configs")
-                    for handler in spec.get("SessionStart", []):
-                        handler["command"] = f"./scripts/{Path(handler['command']).name}"
-                    for event in ("PreToolUse", "PostToolUse"):
-                        for group in spec.get(event, []):
-                            for handler in group["hooks"]:
-                                handler["command"] = f"./scripts/{Path(handler['command']).name}"
-                    hooks_data[key] = spec
+            hooks_data = json.loads((PROJECT_ROOT / "hooks" / "global-hooks.json").read_text(encoding="utf-8"))
+            for spec in hooks_data.values():
+                for handler in spec.get("SessionStart", []):
+                    handler["command"] = f"./scripts/{Path(handler['command']).name}"
             (bundle / "hooks.json").write_text(json.dumps(hooks_data, indent=2), encoding="utf-8")
 
             res = subprocess.run(["agy", "plugin", "validate", str(bundle), "--strict"], capture_output=True, text=True)
@@ -308,30 +344,28 @@ class TestLiveAgyValidation(unittest.TestCase):
         if not shutil.which("agy"):
             self.skipTest("agy binary not on PATH")
 
-        res = subprocess.run(["agy", "agents"], cwd=PROJECT_ROOT, capture_output=True, text=True)
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("code-auditor", res.stdout)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home = Path(tmpdir)
+            (home / ".gemini" / "antigravity-cli").mkdir(parents=True)
+            (home / ".gemini" / "config").mkdir(parents=True)
+            (home / ".gemini" / "config" / "agents").symlink_to(PROJECT_ROOT / ".agents" / "agents")
+
+            env = {**os.environ, "HOME": str(home)}
+            res = subprocess.run(["agy", "agents"], cwd=home, env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("code-auditor", res.stdout)
 
 
 class TestLiveHooksAndStatusline(unittest.TestCase):
-    """Execute hook and statusline scripts directly with real payloads."""
+    """Execute SessionStart hook and statusline scripts directly with real and malformed payloads."""
 
-    def _run_pre_tool(self, command_line: str) -> Dict[str, Any]:
-        payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": command_line}}})
-        res = subprocess.run(
-            [str(PROJECT_ROOT / "hooks" / "scripts" / "pre_tool_safety.sh")],
-            input=payload,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(res.returncode, 0, res.stderr)
-        return json.loads(res.stdout)
-
-    def test_session_start_single_clean_orchestrator_message(self) -> None:
+    def test_session_start_payloads_and_steering_discovery(self) -> None:
         script = str(PROJECT_ROOT / "hooks" / "scripts" / "session_start.sh")
         for stdin_val in (
             json.dumps({"workspacePaths": ["/tmp/ws"], "modelName": "Orchestrator (Neon)"}),
+            json.dumps({"workspacePaths": "bad", "modelName": "Orchestrator (Neon)"}),
             "",
+            "{malformed json",
         ):
             res = subprocess.run([script], input=stdin_val, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
@@ -366,173 +400,98 @@ class TestLiveHooksAndStatusline(unittest.TestCase):
             ):
                 self.assertIn(rel_conv, msg)
 
-    def test_pre_tool_safety_decisions(self) -> None:
-        denied_cmds = [
-            "rm -rf /",
-            "rm -rf /; echo done",
-            "rm -rf 2>&1 /",
-            "rm -rf />/dev/null",
-            "rm -rf >|/dev/null /",
-            'rm -rf >"/dev/null" /',
-            "rm -r -f /",
-            "sudo ls",
-            "sudo>/dev/null id",
-            "&>> /dev/null sudo id",
-            '&>> "/dev/null" sudo id',
-            "echo $(sudo id)",
-            'echo "$(:(){ :|:& };:)"',
-            'echo "`\\"sudo\\" id`"',
-            "cat <(sudo id)",
-            "(reboot)",
-            "!(sudo id)",
-            "FOO=$(echo 1) sudo id",
-            "env FOO=$(echo 1) sudo id",
-            "if sudo id; then echo ok; fi",
-            "if (env sudo id); then echo 1; fi",
-            "if ((env -S 'sudo id')); then echo 1; fi",
-            "! (FOO=1 sudo id)",
-            "! sudo id",
-            ":(){ :|:& };:",
-            "bash -c ':(){ :|:& };:'",
-            "bash -c 'sudo id'",
-            'bash -O extglob -c "sudo id"',
-            "sh -c 'rm -rf /'",
-            "bash -c 'kubectl -n prod apply -f x.yaml'",
-            "eval 'terraform -chdir=infra apply'",
-            "env -S 'FOO=1 sudo id'",
-            'env -iS "sudo id"',
-            "exec -c sudo id",
-            "exec -a x sudo id",
-            "time -- sudo id",
-            "command -- sudo id",
-            "timeout .5 sudo id",
-            "timeout infinity sudo id",
-            "git push --force origin feat",
-            "git -C repo push --force origin feat",
-            "git &>> /dev/null push --force origin feat",
-            "git -c user.name=$(echo a) push --force origin feat",
-            "git -C repo 2>&1 push --force origin feat",
-            "git push origin main",
-            "git push 2>&1 origin main",
-            "git push>/dev/null origin main",
-            'git push -o ">" main',
-            "git push origin main; echo hi",
-            "git push origin HEAD:refs/heads/main",
-            "git push origin +main",
-            "git push origin +refs/heads/main",
-            "git push origin +feat:feat",
-            "git clean -fdx",
-            "FOO=1 terraform apply",
-            "terraform apply",
-            "terraform 2>&1 apply",
-            "terraform destroy",
-            "terraform state push errout.tfstate",
-            "kubectl apply -f x.yaml",
-            'kubectl -n ">" apply -f x.yaml',
-            "kubectl --namespace=$(echo prod) apply -f x.yaml",
-            "kubectl delete pod foo",
-            "kubectl drain node-1",
-            "kubectl rollout restart deploy/app",
-            "kubectl rollout -n prod restart deploy/app",
-            "kubectl rollout 2>&1 restart deploy/app",
-            "helm install app .",
-            "aws ec2 terminate-instances --instance-ids i-123",
-            "aws ec2 2>&1 terminate-instances --instance-ids i-123",
-            "aws --no-cli-pager ec2 terminate-instances --instance-ids i-123",
-            "aws ec2 --region us-east-1 terminate-instances --instance-ids i-123",
-            "aws ec2 stop-instances --instance-ids i-123",
-            "aws lambda invoke --function-name fn out.json",
-        ]
-        for cmd in denied_cmds:
-            out = self._run_pre_tool(cmd)
-            self.assertEqual(out.get("decision"), "deny", f"Expected deny for: {cmd}, got: {out}")
-
-        ask_cmds = [
-            'git commit -m "x"',
-            'git commit -m "fix: a; b"',
-            "git -C repo commit -m x",
-            "uv pip install foo",
-        ]
-        for cmd in ask_cmds:
-            out = self._run_pre_tool(cmd)
-            self.assertEqual(out.get("decision"), "ask", f"Expected ask for: {cmd}, got: {out}")
-
-        allowed_cmds = [
-            ".venv/bin/pytest tests/ -q",
-            "pytest 2>&1",
-            'echo ">"',
-            "uv run pytest tests/ -q",
-            "bash -n setup.sh",
-            "rg ':(){ :|:& };:' settings/settings.json",
-            "ruff check .",
-            "mypy src/",
-            "terraform plan",
-            "kubectl get pods",
-            "kubectl diff --dry-run=client -f x.yaml",
-            "kubectl rollout status deploy/app",
-            "kubectl rollout status undo",
-            "aws ecs describe-services",
-            "aws --no-cli-pager ecs describe-services",
-            "aws sts get-caller-identity",
-        ]
-        for cmd in allowed_cmds:
-            out = self._run_pre_tool(cmd)
-            self.assertEqual(out.get("decision"), "allow", f"Expected allow for: {cmd}, got: {out}")
-
-    def test_post_tool_audit_clean_and_error_payloads(self) -> None:
-        script = str(PROJECT_ROOT / "hooks" / "scripts" / "post_tool_audit.sh")
-        ok_res = subprocess.run(
-            [script],
-            input=json.dumps({"toolCall": {"name": "run_command"}, "error": None}),
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(ok_res.returncode, 0)
-        self.assertEqual(json.loads(ok_res.stdout), {})
-
-        err_res = subprocess.run(
-            [script],
-            input=json.dumps({"toolCall": {"name": "run_command"}, "error": "exit status 1"}),
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(err_res.returncode, 0)
-        self.assertEqual(json.loads(err_res.stdout), {})
-        self.assertIn("[AUDIT]", err_res.stderr)
-
-    def test_statusline_rendering_and_fallbacks(self) -> None:
+    def test_statusline_rendering_git_omission_home_boundary_and_fallbacks(self) -> None:
         script = str(PROJECT_ROOT / "statusline" / "statusline.sh")
+        fake_home = "/home/testuser"
+        env = {**os.environ, "HOME": fake_home}
+
+        # With active git branch and subagents
         payload = json.dumps(
             {
                 "model": "Orchestrator (Neon)",
                 "cwd": "/tmp",
-                "vcs": {"branch": "main"},
+                "vcs": {"branch": "feat/x"},
                 "context_window": {"used_percentage": 12.5},
                 "subagents": [{"name": "research"}, {"name": "code-auditor"}],
             }
         )
-        res = subprocess.run([script], input=payload, capture_output=True, text=True)
+        res = subprocess.run([script], input=payload, env=env, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("Orchestrator (Neon)", res.stdout)
+        self.assertIn("git:", res.stdout)
+        self.assertIn("feat/x", res.stdout)
+        self.assertIn("12.5%", res.stdout)
         self.assertIn("agents:2", res.stdout)
 
-        for empty_input in ("", "{}"):
-            fb = subprocess.run([script], input=empty_input, capture_output=True, text=True)
+        # Outside git repos (absent, empty, or null branch): omit git segment completely
+        for vcs_val in (None, {}, {"branch": ""}, {"branch": None}):
+            data: Dict[str, Any] = {"model": "Orchestrator (Neon)", "cwd": "/tmp"}
+            if vcs_val is not None:
+                data["vcs"] = vcs_val
+            out = subprocess.run([script], input=json.dumps(data), env=env, capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertNotIn("git:", out.stdout)
+
+        # Exact $HOME boundary checks (must not corrupt sibling $HOME-backup prefix)
+        ansi_re = re.compile(r"\x1b\[[0-9;]*m")
+        home_exact = subprocess.run([script], input=json.dumps({"cwd": fake_home}), env=env, capture_output=True, text=True)
+        self.assertEqual(home_exact.returncode, 0, home_exact.stderr)
+        self.assertIn(" | ~ | ", ansi_re.sub("", home_exact.stdout))
+
+        home_sub = subprocess.run([script], input=json.dumps({"cwd": f"{fake_home}/sub"}), env=env, capture_output=True, text=True)
+        self.assertEqual(home_sub.returncode, 0, home_sub.stderr)
+        self.assertIn("~/sub", ansi_re.sub("", home_sub.stdout))
+
+        home_sibling = subprocess.run(
+            [script], input=json.dumps({"cwd": f"{fake_home}-backup"}), env=env, capture_output=True, text=True
+        )
+        self.assertEqual(home_sibling.returncode, 0, home_sibling.stderr)
+        clean_sibling = ansi_re.sub("", home_sibling.stdout)
+        self.assertIn(f"{fake_home}-backup", clean_sibling)
+        self.assertNotIn("~-backup", clean_sibling)
+
+        # Unexpected field types & non-numeric percentage must not corrupt output or double 0.0
+        bad_types = subprocess.run(
+            [script],
+            input=json.dumps(
+                {
+                    "model": "MyModel",
+                    "cwd": "/tmp",
+                    "vcs": "bad",
+                    "context_window": {"used_percentage": "abc"},
+                    "subagents": "bad",
+                }
+            ),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(bad_types.returncode, 0, bad_types.stderr)
+        clean_bad = ansi_re.sub("", bad_types.stdout)
+        self.assertIn("MyModel", clean_bad)
+        self.assertNotIn("git:", clean_bad)
+        self.assertIn("ctx:0.0%", clean_bad)
+        self.assertNotIn("0.00.0%", clean_bad)
+
+        # Fallbacks for empty, {}, and malformed payloads
+        for bad_input in ("", "{}", "{not json"):
+            fb = subprocess.run([script], input=bad_input, env=env, capture_output=True, text=True)
             self.assertEqual(fb.returncode, 0, fb.stderr)
-            self.assertIn("Orchestrator (Neon)", fb.stdout)
+            clean_fb = ansi_re.sub("", fb.stdout)
+            self.assertIn("Orchestrator (Neon)", clean_fb)
+            self.assertNotIn("git:", clean_fb)
+            self.assertIn("ctx:0.0%", clean_fb)
 
 
 class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
     """Verify rule sizes, token budgets, frontmatter, markdown links, fences, and privacy."""
 
     def test_root_and_scoped_rules_budgets_and_frontmatter(self) -> None:
-        combined_text = ""
-        for root_rule in ("AGENTS.md", "GEMINI.md"):
-            path = PROJECT_ROOT / root_rule
-            text = path.read_text(encoding="utf-8")
-            self.assertFalse(text.lstrip().startswith("---"), f"{root_rule} must not have YAML frontmatter")
-            self.assertLessEqual(path.stat().st_size, MAX_RULE_FILE_BYTES)
-            combined_text += text + "\n"
+        agents_path = PROJECT_ROOT / "AGENTS.md"
+        agents_text = agents_path.read_text(encoding="utf-8")
+        self.assertFalse(agents_text.lstrip().startswith("---"), "AGENTS.md must not have YAML frontmatter")
+        self.assertLessEqual(agents_path.stat().st_size, MAX_RULE_FILE_BYTES)
+        combined_text = agents_text + "\n"
 
         rules_dir = PROJECT_ROOT / ".agents" / "rules"
         rule_files = sorted(rules_dir.glob("*.md"))
@@ -548,15 +507,17 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
 
         self.assertLess(estimate_tokens(combined_text), MAX_COMBINED_RULE_TOKENS)
 
-    def test_custom_agent_and_skill_frontmatter(self) -> None:
+    def test_custom_agent_and_skill_frontmatter_and_contracts(self) -> None:
         agent_files = sorted((PROJECT_ROOT / ".agents" / "agents").glob("*.md"))
         self.assertEqual([p.name for p in agent_files], ["code-auditor.md"])
-        fm, body = parse_frontmatter(agent_files[0].read_text(encoding="utf-8"))
+        agent_text = agent_files[0].read_text(encoding="utf-8")
+        fm, body = parse_frontmatter(agent_text)
         self.assertIsNotNone(fm)
         jsonschema.validate(instance=fm, schema=SUBAGENT_FRONTMATTER_SCHEMA)
         self.assertNotIn("write_file", fm["tools"])
         self.assertNotIn("edit_file", fm["tools"])
         self.assertNotIn("*", fm["tools"])
+        self.assertIn("Spec Review", body)
         self.assertGreater(len(body.strip()), 100)
 
         skill_dirs = sorted(p.name for p in (PROJECT_ROOT / "skills").iterdir() if p.is_dir())
@@ -570,10 +531,16 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             self.assertEqual(sfm["name"], skill_name)
             self.assertGreater(len(sbody.strip()), 100)
 
+        commit_text = (PROJECT_ROOT / "skills" / "commit" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(">= 3", commit_text)
+        self.assertIn("Repo-Convention-First", commit_text)
+
     def test_markdown_links_fences_and_public_privacy(self) -> None:
         md_files = (
-            [PROJECT_ROOT / "README.md"]
+            [PROJECT_ROOT / "README.md", PROJECT_ROOT / "AGENTS.md"]
             + sorted((PROJECT_ROOT / "docs").glob("*.md"))
+            + sorted((PROJECT_ROOT / ".agents" / "rules").glob("*.md"))
+            + sorted((PROJECT_ROOT / ".agents" / "agents").glob("*.md"))
             + sorted((PROJECT_ROOT / "skills").glob("*/SKILL.md"))
         )
         for md_path in md_files:
@@ -622,21 +589,155 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
                 self.assertIsNone(pat.search(content), f"Secret pattern leaked in {rel}")
             if user and user not in ("root", "nobody"):
                 self.assertNotIn(f"/home/{user}", content, f"Hardcoded user home path in {rel}")
-            if host and host not in ("localhost", "localhost.localdomain"):
+            if host and host not in ("localhost", "localhost.localdomain", "sandbox"):
                 self.assertNotIn(host, content, f"Hardcoded local hostname in {rel}")
 
 
 class TestSetupAndZeroPollution(unittest.TestCase):
-    """Verify setup.sh and zero pollution in Kiro config."""
+    """Verify setup.sh validation, isolated installation, idempotency, and zero pollution."""
 
     def test_setup_sh_syntax_help_dry_run_validate(self) -> None:
+        for script_rel in (
+            "setup.sh",
+            "statusline/statusline.sh",
+            "hooks/scripts/session_start.sh",
+            "tests/run_tests.sh",
+        ):
+            res_syn = subprocess.run(["bash", "-n", str(PROJECT_ROOT / script_rel)], capture_output=True, text=True)
+            self.assertEqual(res_syn.returncode, 0, f"bash -n failed for {script_rel}:\n{res_syn.stderr}")
+
         setup = str(PROJECT_ROOT / "setup.sh")
-        self.assertEqual(subprocess.run(["bash", "-n", setup], capture_output=True, text=True).returncode, 0)
         for flag in ("--help", "--dry-run", "--validate"):
             res = subprocess.run([setup, flag], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"setup.sh {flag} failed:\n{res.stdout}\n{res.stderr}")
         empty_wd = subprocess.run([setup, "--work-dir="], capture_output=True, text=True)
         self.assertNotEqual(empty_wd.returncode, 0)
+
+    def test_setup_sh_isolated_install_and_idempotency(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            repo = tmp / "repo"
+            home = tmp / "home"
+            home.mkdir()
+
+            ws_primary = tmp / "work primary"
+            ws_space = tmp / "extra workspace"
+            ws_missing = tmp / "does-not-exist"
+            ws_primary.mkdir()
+            ws_space.mkdir()
+
+            # Copy only tracked template files/dirs (never .env.local or .local/)
+            for subdir in ("settings", "mcp", "hooks", "statusline", "skills"):
+                shutil.copytree(PROJECT_ROOT / subdir, repo / subdir)
+            shutil.copytree(PROJECT_ROOT / ".agents" / "rules", repo / ".agents" / "rules")
+            shutil.copytree(PROJECT_ROOT / ".agents" / "agents", repo / ".agents" / "agents")
+            for root_file in ("setup.sh", ".env.example"):
+                shutil.copy2(PROJECT_ROOT / root_file, repo / root_file)
+
+            (repo / ".env.local").write_text(
+                f'AGY_PRIMARY_WORKSPACE="/tmp/stale-env-ws"\n'
+                f'AGY_EXTRA_TRUSTED_WORKSPACES="{ws_space}:{ws_missing}"\n',
+                encoding="utf-8",
+            )
+
+            env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+            setup_bin = str(repo / "setup.sh")
+
+            # 1. --dry-run --work-dir must keep the CLI flag workspace over .env.local and leave disk untouched
+            dry = subprocess.run(
+                [setup_bin, "--dry-run", "--work-dir", str(ws_primary)],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(dry.returncode, 0, f"{dry.stdout}\n{dry.stderr}")
+            self.assertIn(str(ws_primary.resolve()), dry.stdout)
+            self.assertFalse((repo / ".local").exists())
+            self.assertFalse((home / ".gemini").exists())
+
+            # 2. Seed stale workspace hook artifact and pre-existing .bak conflicts
+            (repo / ".local").mkdir()
+            (repo / ".local" / "hooks.json").write_text("{}\n", encoding="utf-8")
+            (repo / ".agents" / "hooks.json").symlink_to(repo / ".local" / "hooks.json")
+
+            (home / ".gemini" / "antigravity-cli").mkdir(parents=True)
+            (home / ".gemini" / "antigravity-cli" / "settings.json").write_text('{"old": 1}', encoding="utf-8")
+            (home / ".gemini" / "antigravity-cli" / "settings.json.bak").write_text('{"older": 0}', encoding="utf-8")
+            (home / ".gemini" / "config" / "skills").mkdir(parents=True)
+            (home / ".gemini" / "config" / "skills" / "keep.txt").write_text("hi", encoding="utf-8")
+            (home / ".gemini" / "config" / "skills.bak").mkdir(parents=True)
+
+            # 3. Real install
+            inst = subprocess.run(
+                [setup_bin, "--work-dir", str(ws_primary)],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(inst.returncode, 0, f"{inst.stdout}\n{inst.stderr}")
+
+            self.assertFalse((repo / ".agents" / "hooks.json").exists())
+            self.assertFalse((repo / ".agents" / "hooks.json").is_symlink())
+            self.assertFalse((repo / ".local" / "hooks.json").exists())
+
+            expected_links = {
+                home / ".gemini" / "antigravity-cli" / "settings.json": repo / ".local" / "settings.json",
+                home / ".gemini" / "config" / "mcp_config.json": repo / ".local" / "mcp_config.json",
+                home / ".gemini" / "config" / "hooks.json": repo / ".local" / "global-hooks.json",
+                home / ".gemini" / "config" / "skills": repo / "skills",
+                home / ".gemini" / "config" / "rules": repo / ".agents" / "rules",
+                home / ".gemini" / "config" / "agents": repo / ".agents" / "agents",
+                repo / ".agents" / "mcp_config.json": repo / ".local" / "mcp_config.json",
+            }
+            for target, source in expected_links.items():
+                self.assertTrue(target.is_symlink(), f"Expected symlink: {target}")
+                self.assertEqual(os.readlink(target), str(source))
+
+            # Verify existing .bak files/dirs were preserved without clobbering or directory nesting
+            self.assertEqual((home / ".gemini" / "antigravity-cli" / "settings.json.bak").read_text(encoding="utf-8"), '{"older": 0}')
+            stamped_settings_baks = list((home / ".gemini" / "antigravity-cli").glob("settings.json.bak.*"))
+            self.assertEqual(len(stamped_settings_baks), 1)
+            self.assertEqual(stamped_settings_baks[0].read_text(encoding="utf-8"), '{"old": 1}')
+
+            self.assertFalse((home / ".gemini" / "config" / "skills.bak" / "skills").exists())
+            stamped_skill_baks = list((home / ".gemini" / "config").glob("skills.bak.*"))
+            self.assertEqual(len(stamped_skill_baks), 1)
+            self.assertTrue((stamped_skill_baks[0] / "keep.txt").is_file())
+
+            # Verify materialized JSON contents
+            mat_settings = json.loads((repo / ".local" / "settings.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                mat_settings["statusLine"]["command"],
+                str((repo / "statusline" / "statusline.sh").resolve()),
+            )
+            for ws in (repo, ws_primary, ws_space, ws_missing):
+                self.assertIn(str(ws.resolve()), mat_settings["trustedWorkspaces"])
+
+            mat_mcp = json.loads((repo / ".local" / "mcp_config.json").read_text(encoding="utf-8"))
+            mcp_args = mat_mcp["mcpServers"]["filesystem"]["args"]
+            self.assertIn(str(repo.resolve()), mcp_args)
+            self.assertIn(str(ws_primary.resolve()), mcp_args)
+            self.assertIn(str(ws_space.resolve()), mcp_args)
+            self.assertNotIn(str(ws_missing.resolve()), mcp_args)
+
+            mat_hooks = json.loads((repo / ".local" / "global-hooks.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                mat_hooks["session-validator"]["SessionStart"][0]["command"],
+                str((repo / "hooks" / "scripts" / "session_start.sh").resolve()),
+            )
+
+            # Verify .env.local recorded shell-quoted ws_primary and kept AGY_EXTRA_TRUSTED_WORKSPACES
+            env_text = (repo / ".env.local").read_text(encoding="utf-8")
+            self.assertIn(f"AGY_PRIMARY_WORKSPACE={shlex.quote(str(ws_primary.resolve()))}", env_text)
+            self.assertIn("AGY_EXTRA_TRUSTED_WORKSPACES=", env_text)
+
+            # 4. Second run without --work-dir must source .env.local cleanly and remain idempotent
+            again = subprocess.run([setup_bin], env=env, capture_output=True, text=True)
+            self.assertEqual(again.returncode, 0, f"{again.stdout}\n{again.stderr}")
+            self.assertIn("[OK] Already linked:", again.stdout)
+            mat_settings_2 = json.loads((repo / ".local" / "settings.json").read_text(encoding="utf-8"))
+            self.assertIn(str(ws_primary.resolve()), mat_settings_2["trustedWorkspaces"])
+            self.assertIn(str(ws_space.resolve()), mat_settings_2["trustedWorkspaces"])
 
     def test_zero_pollution_in_kiro_config(self) -> None:
         for forbidden in ("AGENTS.md", "GEMINI.md", ".gemini"):

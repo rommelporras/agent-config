@@ -11,24 +11,47 @@ set -euo pipefail
 PAYLOAD=$(cat 2>/dev/null || true)
 [ -n "${PAYLOAD}" ] || PAYLOAD='{}'
 
-# Extract telemetry attributes in a single jq invocation
-{
-  read -r MODEL
-  read -r RAW_CWD
-  read -r BRANCH
-  read -r RAW_PCT
-  read -r SUBAGENT_COUNT
-} < <(echo "${PAYLOAD}" | jq -r '
-  (if (.model | type) == "object" then (.model.display_name // .model.id // "Orchestrator (Neon)") else (.model // "Orchestrator (Neon)") end),
-  (.cwd // "~"),
-  (.vcs.branch // "main"),
-  ((.context_window.used_percentage // 0) | tostring),
-  ((.subagents // [] | length) | tostring)
-' 2>/dev/null || printf "%s\n" "Orchestrator (Neon)" "~" "main" "0" "0")
+MODEL="Orchestrator (Neon)"
+RAW_CWD="~"
+BRANCH=""
+RAW_PCT="0"
+SUBAGENT_COUNT="0"
 
-CWD="${RAW_CWD/#$HOME/\~}"
-CWD="${CWD:-~}"
-USED_PCT=$(printf "%.1f" "${RAW_PCT}" 2>/dev/null || echo "0.0")
+if command -v jq &>/dev/null; then
+  if JQ_OUT=$(printf '%s\n' "${PAYLOAD}" | jq -r '
+    (if (.model | type) == "object" then (.model.display_name // .model.id // "Orchestrator (Neon)") elif (.model | type) == "string" and .model != "" then .model else "Orchestrator (Neon)" end | tostring | gsub("[\r\n]"; "")),
+    (if (.cwd | type) == "string" and .cwd != "" then .cwd else "~" end | gsub("[\r\n]"; "")),
+    (if (.vcs | type) == "object" and (.vcs.branch | type) == "string" then .vcs.branch else "" end | gsub("[\r\n]"; "")),
+    (if (.context_window | type) == "object" and ((.context_window.used_percentage | type) == "number" or (.context_window.used_percentage | type) == "string") then (.context_window.used_percentage | tostring) else "0" end),
+    (if (.subagents | type) == "array" then (.subagents | length | tostring) else "0" end)
+  ' 2>/dev/null); then
+    {
+      IFS= read -r MODEL || true
+      IFS= read -r RAW_CWD || true
+      IFS= read -r BRANCH || true
+      IFS= read -r RAW_PCT || true
+      IFS= read -r SUBAGENT_COUNT || true
+    } <<< "${JQ_OUT}"
+  fi
+fi
+
+MODEL="${MODEL:-Orchestrator (Neon)}"
+RAW_CWD="${RAW_CWD:-~}"
+HOME_CLEAN="${HOME:-}"
+HOME_CLEAN="${HOME_CLEAN%/}"
+
+if [ -n "${HOME_CLEAN}" ] && [ "${RAW_CWD}" = "${HOME_CLEAN}" ]; then
+  CWD="~"
+elif [ -n "${HOME_CLEAN}" ] && [[ "${RAW_CWD}" == "${HOME_CLEAN}/"* ]]; then
+  TILDE='~'
+  CWD="${TILDE}/${RAW_CWD#"${HOME_CLEAN}/"}"
+else
+  CWD="${RAW_CWD:-~}"
+fi
+
+if ! USED_PCT=$(LC_ALL=C printf "%.1f" "${RAW_PCT:-0}" 2>/dev/null); then
+  USED_PCT="0.0"
+fi
 SUBAGENT_COUNT="${SUBAGENT_COUNT:-0}"
 
 # ANSI Color Codes
@@ -43,6 +66,11 @@ if [ "${SUBAGENT_COUNT}" -gt 0 ] 2>/dev/null; then
   AGENT_SUFFIX=" | agents:${SUBAGENT_COUNT}"
 fi
 
-# Render single clean telemetry statusline
-printf "${MAGENTA}[AGY]${RESET} ${CYAN}%s${RESET} | ${GREEN}%s${RESET} | git:${YELLOW}%s${RESET} | ctx:%s%%%s\n" \
-  "${MODEL}" "${CWD}" "${BRANCH}" "${USED_PCT}" "${AGENT_SUFFIX}"
+# Render single clean telemetry statusline (omit git segment outside repos)
+if [ -n "${BRANCH}" ]; then
+  printf "${MAGENTA}[AGY]${RESET} ${CYAN}%s${RESET} | ${GREEN}%s${RESET} | git:${YELLOW}%s${RESET} | ctx:%s%%%s\n" \
+    "${MODEL}" "${CWD}" "${BRANCH}" "${USED_PCT}" "${AGENT_SUFFIX}"
+else
+  printf "${MAGENTA}[AGY]${RESET} ${CYAN}%s${RESET} | ${GREEN}%s${RESET} | ctx:%s%%%s\n" \
+    "${MODEL}" "${CWD}" "${USED_PCT}" "${AGENT_SUFFIX}"
+fi

@@ -1,16 +1,27 @@
 # Antigravity CLI Configuration Harness
 
-A lean, **Orchestrator-first** configuration harness for [Google Antigravity CLI](https://antigravity.google) (`agy` v1.5.12+). Built around **`Orchestrator (Neon)`** (`gemini-pro-orchestrator-neon` — Gemini 4 Neon planner + Gemini 4 Hydrogen executor) and **`Orchestrator (Argon)`** (`gemini-pro-orchestrator-g1-pro`), it enforces engineering standards, read-only cloud/IaC guardrails, and OS-sandbox safety across any repository you open—with zero pollution inside external projects.
+An **Orchestrator-first**, path-agnostic configuration harness for [Google Antigravity CLI](https://antigravity.google) (`agy` v1.5.12+). Built around **`Orchestrator (Neon)`** and **`Orchestrator (Argon)`**, it enforces engineering standards, read-only cloud/IaC guardrails, and OS-sandbox safety globally via `~/.gemini/`—with zero pollution inside external projects.
 
 ---
 
-## Quickstart (Under 5 Minutes)
+## Prerequisites
+
+- **Required**: `bash`, `python3` (3.12+ recommended), `jq`, and [Antigravity CLI (`agy`)](https://antigravity.google) v1.5.12+.
+- **Optional**:
+  - `git` (for repo inspection and commits)
+  - Node.js / `npx` (for the `@modelcontextprotocol/server-filesystem` MCP server)
+  - Python `jsonschema` and `pyyaml` (for running `./tests/run_tests.sh`)
+  - Optional third-party `ponytail` plugin or sibling Kiro CLI steering (`$KIRO_CONFIG_ROOT` / `.kiro/steering/*.md`)
+
+---
+
+## Quickstart
 
 ```bash
-# 1. Register your target workspace and link ~/.gemini/ configs idempotently
+# 1. Register your primary workspace and link ~/.gemini/ configs idempotently
 ./setup.sh --work-dir ~/work/my-project
 
-# 2. Validate JSON configs, permissions syntax, and script permissions
+# 2. Validate JSON syntax, command(...) permission patterns, and script integrity
 ./setup.sh --validate
 
 # 3. Verify custom agent discovery and run the behavioral test suite
@@ -18,19 +29,17 @@ agy agents
 ./tests/run_tests.sh
 ```
 
-Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE`, and run `./setup.sh`.
+Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` (and colon-separated `AGY_EXTRA_TRUSTED_WORKSPACES` if needed), and run `./setup.sh`.
 
 ---
 
 ## Daily Workflow in External Repositories
 
-Once installed via `./setup.sh`, Antigravity CLI automatically applies your global `settings.json`, `mcp_config.json`, `rules/`, `agents/`, and `skills/` in any external project without writing config files into that project:
-
-1. **Launch `agy`** inside your target repository (defaults to **`Orchestrator (Neon)`**, **`agentMode: auto`**, and **`enableTerminalSandbox: true`**).
-2. **Conventions auto-discovered read-only**: Global `SessionStart` hook (`hooks/global-hooks.json`) + [engineering-standards.md](.agents/rules/engineering-standards.md) surface local `docs/context/Conventions.md` and `.kiro/steering/*.md` paths automatically without copying files into external repos.
-3. **Flip planner or brainstorm first**: Run `/model` (`←`/`→` or `Tab`) to switch Planner between **`Neon`** (default) and **`Argon`** (base-layer refactors, concurrency, audits); use `/grill-me` or the [design-spec](skills/design-spec/SKILL.md) skill to stress-test ideas and draft `docs/specs/` specs before coding. Never pass `--effort` with Orchestrator.
-4. **Independent review & retrospective**: Invoke `code-auditor` (`pro`, read-only `sandbox`) or `/ponytail-review` before committing; use `/learn` after single corrections or the propose-only [retro](skills/retro/SKILL.md) skill for full session audits.
-5. **Commit safely**: Run the [commit](skills/commit/SKILL.md) skill (`main`/`master` branch guard, secret & attribution scan, test gate, repo commit convention matching, never auto-pushes).
+1. **Launch plain `agy`** inside any repository: defaults to **`Orchestrator (Neon)`**, **`agentMode: auto`**, and **`enableTerminalSandbox: true`**, so safe in-sandbox reads and tests run automatically without `--dangerously-skip-permissions` while `ask` gates still guard commits, pushes, and package installs (see [Architecture & Safety](docs/architecture-and-safety.md)).
+2. **Read-only convention discovery**: Global `SessionStart` (`hooks/global-hooks.json`) surfaces local `docs/context/Conventions.md` and optional `.kiro/steering/*.md` paths without writing AGY files into external repos.
+3. **Flip planner or spec first**: Use `/model` to switch Planner between **`Neon`** and **`Argon`** (see [Orchestration & Models](docs/orchestration-and-models.md)), `/grill-me` for quick alignment interviews, or the [design-spec](skills/design-spec/SKILL.md) skill for saved specs.
+4. **Review & improve**: Run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work; use `/learn` or the propose-only [retro](skills/retro/SKILL.md) skill after friction.
+5. **Commit safely**: Run the [commit](skills/commit/SKILL.md) skill (matches repo commit conventions, guards `main`/`master`, scans secrets/attribution, enforces verification gates, and never auto-pushes).
 
 ---
 
@@ -39,34 +48,31 @@ Once installed via `./setup.sh`, Antigravity CLI automatically applies your glob
 ```text
 antigravity-config/
 ├── .agents/
-│   ├── agents/code-auditor.md           # Independent read-only pro reviewer (mainAgent + subagent)
+│   ├── agents/code-auditor.md           # Independent read-only pro reviewer & spec auditor
 │   ├── rules/
 │   │   ├── engineering-standards.md     # Global engineering quality bar & convention discovery
 │   │   └── security-sandbox.md          # Global secrets, zero-pollution & read-only cloud guardrails
-│   ├── hooks.json -> .local/hooks.json
-│   └── mcp_config.json -> .local/mcp_config.json
+│   └── mcp_config.json -> .local/mcp_config.json  # Generated locally by setup.sh (gitignored)
 ├── docs/
-│   ├── cheatsheet.md                    # Daily CLI, /model, workflow, swarm & check commands
-│   ├── orchestration-and-models.md      # AGY v1.5.12 models, 4-tier orchestration & quota failover
-│   └── architecture-and-safety.md       # 3-tier hierarchy, hooks, sandbox, deny rules & test suite
+│   ├── architecture-and-safety.md       # Precedence, symlinks, sandbox, deny matrix & test suite
+│   ├── cheatsheet.md                    # Daily CLI flags, skills, verification & setup commands
+│   └── orchestration-and-models.md      # Model roster, 4-tier orchestration & quota failover
 ├── hooks/
 │   ├── global-hooks.json                # Global SessionStart hook (zero-copy convention discovery)
-│   ├── hooks.json                       # Workspace-scoped PreToolUse & PostToolUse hooks
-│   └── scripts/                         # session_start.sh, pre_tool_safety.sh, post_tool_audit.sh
-├── mcp/mcp_config.json                  # Filesystem MCP server template
+│   └── scripts/session_start.sh         # Emits startup status + detected external convention paths
+├── mcp/mcp_config.json                  # Path-agnostic filesystem MCP server template
 ├── settings/settings.json               # Orchestrator (Neon), auto mode, sandbox, Deny > Ask > Allow
 ├── skills/
-│   ├── commit/SKILL.md                  # Conventional commit + branch/secret/test gate
-│   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec gate
+│   ├── commit/SKILL.md                  # Repo-convention-first commit, secret/test gate & body rules
+│   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec verification
 │   └── retro/SKILL.md                   # Propose-only transcript & harness audit skill
-├── statusline/statusline.sh             # ANSI statusline with active model + subagent count
+├── statusline/statusline.sh             # ANSI statusline (model, cwd, optional git branch, ctx, subagents)
 ├── tests/
 │   ├── run_tests.sh                     # Test suite entry point
-│   ├── run_e2e_tests.sh                 # Compatibility wrapper delegating to run_tests.sh
-│   └── test_suite.py                    # Schema, live agy CLI, hook, statusline & privacy tests
+│   └── test_suite.py                    # Schema, live agy CLI, hook, statusline, setup & privacy tests
 ├── AGENTS.md                            # Repo-local governance & verification gates
-├── GEMINI.md                            # Repo-local Orchestrator-first persona
-├── .env.example                         # Local workspace environment template
+├── .env.example                         # Local workspace & optional Kiro env template
+├── .gitignore                           # Ignores .env.local, .local/, and generated symlinks
 └── setup.sh                             # Idempotent config materializer & symlink installer
 ```
 
@@ -76,15 +82,30 @@ antigravity-config/
 
 | Document | Focus |
 |---|---|
-| [Cheatsheet](docs/cheatsheet.md) | Daily CLI flags, `/model` planner toggle, `/grill-me`, `/boost`, `design-spec`, `code-auditor`, `commit`, `retro`, `/learn`, Ponytail, `run_workflow`, `/swarm`, and check commands. |
-| [Orchestration & Models Guide](docs/orchestration-and-models.md) | AGY v1.5.12 model roster (`Orchestrator`, Gemini 4, 3.8 Flash, Claude 5.5), 4-tier orchestration spectrum, and quota failover. |
-| [Architecture & Safety Guide](docs/architecture-and-safety.md) | 3-tier config hierarchy, global vs. workspace scope, hook protojson contracts, OS sandbox, SRE deny matrix, and test suite. |
+| [Cheatsheet](docs/cheatsheet.md) | CLI flags, skills, verification loops, and `setup.sh` maintenance commands. |
+| [Orchestration & Models](docs/orchestration-and-models.md) | AGY v1.5.12+ model roster, task routing, 4-tier orchestration, and quota failover. |
+| [Architecture & Safety](docs/architecture-and-safety.md) | Customization precedence, symlinks, sandbox vs. skip-permissions, deny matrix, and tests. |
+
+---
+
+## Uninstall / Rollback
+
+To unlink global configurations (restoring any `.bak` backups created by `setup.sh` manually if desired):
+
+```bash
+rm -f ~/.gemini/antigravity-cli/settings.json \
+      ~/.gemini/config/mcp_config.json \
+      ~/.gemini/config/hooks.json \
+      ~/.gemini/config/skills \
+      ~/.gemini/config/rules \
+      ~/.gemini/config/agents
+```
 
 ---
 
 ## Verification
 
 ```bash
-./tests/run_tests.sh      # Full behavioral test suite (configs, live agy validation, hooks, privacy)
-./setup.sh --validate     # Validate JSON syntax, permission patterns, and executable scripts
+./setup.sh --validate     # JSON syntax, command(...) rules, executable scripts & bash -n
+./tests/run_tests.sh      # Full behavioral suite (configs, live agy CLI, hooks, setup, privacy)
 ```
