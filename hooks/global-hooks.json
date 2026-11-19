@@ -1,0 +1,12 @@
+{
+  "session-validator": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "$HOME/personal/antigravity-config/hooks/scripts/session_start.sh",
+        "timeout": 15
+      }
+    ]
+  }
+}

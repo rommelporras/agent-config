@@ -17,13 +17,10 @@ logs/
 .env.local
 !.env.example
 .local/
+.agents/hooks.json
+.agents/mcp_config.json
 *.pem
 *.key
-
-# Task execution artifacts and work orders
-tasks/work-orders/*
-tasks/handoffs/*
-!tasks/examples/**
 
 # Operating System and IDE noise
 .DS_Store

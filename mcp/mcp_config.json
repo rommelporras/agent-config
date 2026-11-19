@@ -10,17 +10,6 @@
       "env": {
         "NODE_ENV": "production"
       }
-    },
-    "sqlite-helper": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@modelcontextprotocol/server-sqlite",
-        "$HOME/personal/antigravity-config/data/context.db"
-      ]
-    },
-    "remote-streamable-service": {
-      "url": "https://mcp.example.com/sse"
     }
   }
 }

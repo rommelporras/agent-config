@@ -47,6 +47,7 @@ Options:
 Target System Locations:
   Host Settings:    ~/.gemini/antigravity-cli/settings.json
   Global Config:    ~/.gemini/config/
+                    ├── hooks.json (global SessionStart convention discovery)
                     ├── mcp_config.json
                     ├── skills/
                     ├── rules/
@@ -54,8 +55,8 @@ Target System Locations:
 
 Workspace Customizations:
   Project Root:     .agents/
-                    ├── hooks.json -> ../hooks/hooks.json
-                    └── mcp_config.json -> ../mcp/mcp_config.json
+                    ├── hooks.json -> .local/hooks.json (PreToolUse/PostToolUse)
+                    └── mcp_config.json -> .local/mcp_config.json
 HELP_TEXT
 }
 
@@ -99,6 +100,10 @@ parse_args() {
                 ;;
             --work-dir=*)
                 WORK_DIR="${1#*=}"
+                if [ -z "${WORK_DIR}" ]; then
+                    echo "Error: --work-dir requires a directory path argument." >&2
+                    exit 1
+                fi
                 shift
                 ;;
             *)
@@ -237,8 +242,9 @@ validate_configs() {
     local settings_file="${SCRIPT_DIR}/settings/settings.json"
     local mcp_file="${SCRIPT_DIR}/mcp/mcp_config.json"
     local hooks_file="${SCRIPT_DIR}/hooks/hooks.json"
+    local global_hooks_file="${SCRIPT_DIR}/hooks/global-hooks.json"
 
-    for file in "${settings_file}" "${mcp_file}" "${hooks_file}"; do
+    for file in "${settings_file}" "${mcp_file}" "${hooks_file}" "${global_hooks_file}"; do
         if [ -f "${file}" ]; then
             if command -v jq &>/dev/null; then
                 if jq empty "${file}" 2>/dev/null; then
@@ -250,16 +256,17 @@ validate_configs() {
                 fi
             fi
         else
-            echo "[WARN] File not found for validation: ${file}" >&2
+            echo "[ERROR] Required configuration file not found for validation: ${file}" >&2
+            exit 1
         fi
     done
 
-    # Validate settings permissions format using strict regex pattern
+    # Validate settings permissions format using strict regex pattern across allow/ask/deny
     if [ -f "${settings_file}" ] && command -v jq &>/dev/null; then
-        local invalid_allow
-        invalid_allow=$(jq -r '.permissions.allow[]? | select(test("^command\\(.+\\)$") | not)' "${settings_file}" || true)
-        if [ -n "${invalid_allow}" ]; then
-            echo "[ERROR] Invalid permission format in settings.json (must strictly match command(...)): ${invalid_allow}" >&2
+        local invalid_perms
+        invalid_perms=$(jq -r '(.permissions.allow[]?, .permissions.ask[]?, .permissions.deny[]?) | select(test("^command\\(.+\\)$") | not)' "${settings_file}" || true)
+        if [ -n "${invalid_perms}" ]; then
+            echo "[ERROR] Invalid permission format in settings.json (must strictly match command(...)): ${invalid_perms}" >&2
             exit 1
         fi
         echo "[VALID] Permissions syntax strictly conforms to command(...) pattern."
@@ -322,32 +329,33 @@ if "filesystem" in servers and "args" in servers["filesystem"]:
     if primary_ws and exp(primary_ws) not in args:
         args.append(exp(primary_ws))
     servers["filesystem"]["args"] = args
-if "sqlite-helper" in servers and "args" in servers["sqlite-helper"]:
-    servers["sqlite-helper"]["args"] = [
-        str(pathlib.Path(repo_root) / "data" / "context.db") if "data/context.db" in a else (exp(a) if a.startswith(("$", "~", "/")) else a)
-        for a in servers["sqlite-helper"]["args"]
-    ]
 (pathlib.Path(local_dir) / "mcp_config.json").write_text(json.dumps(mcp, indent=2) + "\n", encoding="utf-8")
 
-# 3. Materialize hooks.json
-hooks_src = pathlib.Path(repo_root) / "hooks" / "hooks.json"
-if hooks_src.exists():
+# 3. Materialize hooks.json and global-hooks.json via shared path-resolution helper
+def materialize_hooks(src_name: str, dst_name: str) -> None:
+    hooks_src = pathlib.Path(repo_root) / "hooks" / src_name
+    if not hooks_src.exists():
+        return
     hooks = json.loads(hooks_src.read_text(encoding="utf-8"))
     for spec in hooks.values():
-        if isinstance(spec, dict):
-            for event, handlers in spec.items():
-                if isinstance(handlers, list):
-                    for item in handlers:
-                        if isinstance(item, dict):
-                            if "command" in item and isinstance(item["command"], str) and "hooks/scripts" in item["command"]:
-                                script_name = pathlib.Path(item["command"]).name
-                                item["command"] = str(pathlib.Path(repo_root) / "hooks" / "scripts" / script_name)
-                            if "hooks" in item and isinstance(item["hooks"], list):
-                                for sub_item in item["hooks"]:
-                                    if isinstance(sub_item, dict) and "command" in sub_item and isinstance(sub_item["command"], str) and "hooks/scripts" in sub_item["command"]:
-                                        script_name = pathlib.Path(sub_item["command"]).name
-                                        sub_item["command"] = str(pathlib.Path(repo_root) / "hooks" / "scripts" / script_name)
-    (pathlib.Path(local_dir) / "hooks.json").write_text(json.dumps(hooks, indent=2) + "\n", encoding="utf-8")
+        if not isinstance(spec, dict):
+            continue
+        for handlers in spec.values():
+            if not isinstance(handlers, list):
+                continue
+            for item in handlers:
+                if not isinstance(item, dict):
+                    continue
+                if isinstance(item.get("command"), str) and "hooks/scripts" in item["command"]:
+                    item["command"] = str(pathlib.Path(repo_root) / "hooks" / "scripts" / pathlib.Path(item["command"]).name)
+                if isinstance(item.get("hooks"), list):
+                    for sub_item in item["hooks"]:
+                        if isinstance(sub_item, dict) and isinstance(sub_item.get("command"), str) and "hooks/scripts" in sub_item["command"]:
+                            sub_item["command"] = str(pathlib.Path(repo_root) / "hooks" / "scripts" / pathlib.Path(sub_item["command"]).name)
+    (pathlib.Path(local_dir) / dst_name).write_text(json.dumps(hooks, indent=2) + "\n", encoding="utf-8")
+
+materialize_hooks("hooks.json", "hooks.json")
+materialize_hooks("global-hooks.json", "global-hooks.json")
 PYEOF
     echo "[MATERIALIZE] Rendered local configurations in ${local_dir}"
 }
@@ -415,15 +423,14 @@ main() {
 
     echo "[INSTALL] Installing Antigravity CLI configuration and symlinks..."
 
-    # Ensure target parent directories and MCP data directory exist
+    # Ensure target parent directories exist
     if [ "$DRY_RUN" = false ]; then
         mkdir -p "${AGY_CLI_DIR}"
         mkdir -p "${AGY_CONFIG_DIR}"
         mkdir -p "${SCRIPT_DIR}/.agents"
-        mkdir -p "${SCRIPT_DIR}/data"
         chmod +x "${SCRIPT_DIR}/statusline/statusline.sh" "${SCRIPT_DIR}/hooks/scripts"/*.sh 2>/dev/null || true
     else
-        echo "[DRY-RUN] Directory scaffolding: ${AGY_CLI_DIR}, ${AGY_CONFIG_DIR}, ${SCRIPT_DIR}/.agents, ${SCRIPT_DIR}/data"
+        echo "[DRY-RUN] Directory scaffolding: ${AGY_CLI_DIR}, ${AGY_CONFIG_DIR}, ${SCRIPT_DIR}/.agents"
     fi
 
     # 1. Materialize local configs into gitignored .local/ and symlink
@@ -431,19 +438,11 @@ main() {
     create_symlink "${SCRIPT_DIR}/.local/settings.json" "${AGY_CLI_DIR}/settings.json"
     create_symlink "${SCRIPT_DIR}/.local/mcp_config.json" "${AGY_CONFIG_DIR}/mcp_config.json"
 
-    # 3. Clean up stale or erroneous global hooks symlink
-    # Hooks are workspace-scoped (.agents/hooks.json) per PROJECT.md to prevent cross-project tool failures.
-    local global_hooks="${AGY_CONFIG_DIR}/hooks.json"
-    if [ -L "${global_hooks}" ]; then
-        local current_target
-        current_target="$(readlink "${global_hooks}" || true)"
-        if [[ "${current_target}" == *"${SCRIPT_DIR}"* ]] || [ ! -e "${global_hooks}" ]; then
-            if [ "$DRY_RUN" = true ]; then
-                echo "[DRY-RUN] Stale global hooks symlink to remove: ${global_hooks} -> ${current_target}"
-            else
-                echo "[CLEANUP] Removing stale repository-scoped global hooks symlink: ${global_hooks}"
-                rm -f "${global_hooks}"
-            fi
+    # 3. Global SessionStart auto-discovery hook (zero-copy external conventions)
+    # PreToolUse/PostToolUse stay workspace-scoped in .agents/hooks.json.
+    if [ "$DRY_RUN" = true ] || [ -f "${SCRIPT_DIR}/.local/global-hooks.json" ]; then
+        if [ -f "${SCRIPT_DIR}/hooks/global-hooks.json" ] || [ -f "${SCRIPT_DIR}/.local/global-hooks.json" ]; then
+            create_symlink "${SCRIPT_DIR}/.local/global-hooks.json" "${AGY_CONFIG_DIR}/hooks.json"
         fi
     fi
 
@@ -457,15 +456,15 @@ main() {
     done
 
     # 5. Workspace-level customizations (.agents/hooks.json and .agents/mcp_config.json)
-    if [ -f "${SCRIPT_DIR}/.local/hooks.json" ]; then
-        create_symlink "${SCRIPT_DIR}/.local/hooks.json" "${SCRIPT_DIR}/.agents/hooks.json"
-    elif [ -f "${SCRIPT_DIR}/hooks/hooks.json" ]; then
-        create_symlink "../hooks/hooks.json" "${SCRIPT_DIR}/.agents/hooks.json"
+    if [ "$DRY_RUN" = true ] || [ -f "${SCRIPT_DIR}/.local/hooks.json" ]; then
+        if [ -f "${SCRIPT_DIR}/hooks/hooks.json" ] || [ -f "${SCRIPT_DIR}/.local/hooks.json" ]; then
+            create_symlink "${SCRIPT_DIR}/.local/hooks.json" "${SCRIPT_DIR}/.agents/hooks.json"
+        fi
     fi
-    if [ -f "${SCRIPT_DIR}/.local/mcp_config.json" ]; then
-        create_symlink "${SCRIPT_DIR}/.local/mcp_config.json" "${SCRIPT_DIR}/.agents/mcp_config.json"
-    elif [ -f "${SCRIPT_DIR}/mcp/mcp_config.json" ]; then
-        create_symlink "../mcp/mcp_config.json" "${SCRIPT_DIR}/.agents/mcp_config.json"
+    if [ "$DRY_RUN" = true ] || [ -f "${SCRIPT_DIR}/.local/mcp_config.json" ]; then
+        if [ -f "${SCRIPT_DIR}/mcp/mcp_config.json" ] || [ -f "${SCRIPT_DIR}/.local/mcp_config.json" ]; then
+            create_symlink "${SCRIPT_DIR}/.local/mcp_config.json" "${SCRIPT_DIR}/.agents/mcp_config.json"
+        fi
     fi
 
     echo ""

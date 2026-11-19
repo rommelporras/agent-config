@@ -1,7 +1,0 @@
-{
-  "taskId": "WO-SAMPLE-001",
-  "domain": "coding",
-  "tier": "flash",
-  "instructions": "Implement string slugification utility in src/slug.py handling ASCII normalization and non-alphanumeric character stripping.",
-  "verificationMethod": "python3 -c 'from src.slug import slugify; assert slugify(\"Hello World!\") == \"hello-world\"'"
-}
