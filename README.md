@@ -54,6 +54,7 @@ antigravity-config/
 │   │   └── security-sandbox.md          # Global secrets, zero-pollution & read-only cloud guardrails
 │   └── mcp_config.json -> .local/mcp_config.json  # Generated locally by setup.sh (gitignored)
 ├── docs/
+│   ├── TODO.md                          # Active session handoff & improvement backlog
 │   ├── architecture-and-safety.md       # Precedence, symlinks, sandbox, deny matrix & test suite
 │   ├── cheatsheet.md                    # Daily CLI flags, skills, verification & setup commands
 │   └── orchestration-and-models.md      # Model roster, 4-tier orchestration & quota failover
@@ -85,6 +86,7 @@ antigravity-config/
 | [Cheatsheet](docs/cheatsheet.md) | CLI flags, skills, verification loops, and `setup.sh` maintenance commands. |
 | [Orchestration & Models](docs/orchestration-and-models.md) | AGY v1.5.12+ model roster, task routing, 4-tier orchestration, and quota failover. |
 | [Architecture & Safety](docs/architecture-and-safety.md) | Customization precedence, symlinks, sandbox vs. skip-permissions, deny matrix, and tests. |
+| [TODO & Session Handoff](docs/TODO.md) | Active pause/resume handoff notes and repository improvement backlog. |
 
 ---
 
