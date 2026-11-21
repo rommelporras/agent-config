@@ -20,5 +20,5 @@ trigger: always_on
 - **Full-Suite Regression Gate**: Whenever modifying a shared base module, config schema, or core helper, run the **full** package test suite before and after—never only a filtered subset.
 - **Edge-Case Symmetry**: When applicable (models/dataclasses, CLI dry-run vs. real-run paths), verify field-combination coverage and path symmetry.
 - **Python 3.12+**: Use `uv` when present (never raw `pip`); enforce strict type annotations and docstrings on public functions; avoid `print()` in library code; pass `ruff check`, `ruff format --check`, `mypy`, and `bandit` when configured.
-- **Bash**: Start with `#!/usr/bin/env bash` + `set -euo pipefail` and verify with `bash -n` (and `shellcheck` if installed).
+- **Bash**: Start with `#!/usr/bin/env bash` + `set -euo pipefail` and verify with `bash -n` (and `shellcheck -S warning` if installed); in `grep`, pass `-e` before patterns that may begin with `-` and never combine `-P` with `-E`.
 - **Doc Sync**: Update matching index/enumeration docs in the same change when adding or renaming CLI commands, flags, or scripts.
