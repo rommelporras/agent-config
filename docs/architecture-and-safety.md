@@ -64,13 +64,13 @@ Security relies on three complementary layers (`Deny > Ask > Allow` precedence):
 > **`auto` + Sandbox vs. `--dangerously-skip-permissions`**: Plain `agy` (`auto` + OS sandbox) eliminates prompts on safe commands (`ls`, `rg`, `pytest`, workspace edits) while keeping `permissions.ask` gates intact. Under `--dangerously-skip-permissions`, `permissions.deny` rules and the system denylist still block forbidden commands, but `allow`/`ask` gates and non-workspace file prompts are bypassed.
 
 3. **Global `SessionStart` Hook ([global-hooks.json](../hooks/global-hooks.json))**:
-   - Uses protojson camelCase (`injectSteps`) via [session_start.sh](../hooks/scripts/session_start.sh) to confirm the active workspace/model and list detected `docs/context/Conventions.md` or optional `.kiro/steering/*.md` paths read-only—with zero per-tool hook latency or unrequested `PreToolUse` auto-allows.
+   - Uses protojson camelCase (`injectSteps`) via [session_start.sh](../hooks/scripts/session_start.sh) to confirm the active workspace/model, list detected `docs/context/Conventions.md` or optional `.kiro/steering/*.md` paths read-only, and append a compact single-line symbol map from `hooks/scripts/repo_map.py` (disable via `AGY_REPO_MAP=0`, tune budget via `AGY_REPO_MAP_CHARS`)—with zero per-tool hook latency or unrequested `PreToolUse` auto-allows.
 
 ---
 
 ## 4. Statusline Telemetry ([statusline/statusline.sh](../statusline/statusline.sh))
 
-Reads AGY's stdin JSON (`model`, `cwd`, `vcs.branch`, `context_window.used_percentage`, `subagents`) in one `jq` pass (with safe fallbacks when `jq` is absent), renders one ANSI status line defaulting to `Orchestrator (Neon)`, omits `| git:...` outside Git repositories, and appends `| agents:<N>` when subagents are active.
+Reads AGY's stdin JSON (`model`, `cwd`, `vcs.branch`, `context_window.used_percentage`, `context_window.current_usage`, `quota`/`quotas`, `subagents`) in one `jq` pass (with safe fallbacks when `jq` is absent), renders one ANSI status line defaulting to `Orchestrator (Neon)`, omits `| git:...` outside Git repositories, renders color-coded optional `| cache:<PCT>%` and lowest `| quota:<PCT>%` when present, and appends `| agents:<N>` when subagents are active.
 
 ---
 
@@ -80,8 +80,9 @@ Executed via `./tests/run_tests.sh`:
 
 - **Schema & Config Integrity**: Validates `settings.json`, `mcp_config.json` (zero `/sse`, no hardcoded user paths), and `global-hooks.json` (`SessionStart` only, executable scripts, retired workspace hooks absent).
 - **Live `agy` CLI Validation**: Runs `agy plugin validate --strict` against an isolated temp bundle and verifies `agy agents` discovers `code-auditor` inside an isolated temp `HOME`.
-- **Live Hook & Statusline Execution**: Feeds normal, empty, and malformed JSON payloads plus temp steering dirs to `session_start.sh` and `statusline.sh` (verifying `$HOME` boundary handling and omitted `git:` outside repos).
-- **Rules, Links & Privacy Hygiene**: Enforces `24,000`-byte per-file caps, `< 4,000`-token combined always-on rules, zero frontmatter in `AGENTS.md`, balanced code fences, valid relative Markdown links across all tracked docs/rules/skills/agents, and zero leaked secrets or private identifiers.
+- **Live Hook, Repo Map & Statusline Execution**: Feeds normal, empty, and malformed JSON payloads plus temp steering dirs and Git repos to `session_start.sh`, `repo_map.py`, and `statusline.sh` (verifying `$HOME` boundary handling, omitted `git:` outside repos, `cache`/`quota` telemetry thresholds, and `AGY_REPO_MAP` guards).
+- **Offline Usage & Cache Analyzer**: Tests `skills/retro/scripts/analyze_usage.py` across synthetic multi-model JSONL transcripts (Turn-0 baseline tax, per-model cache hit %, all 5 waste detectors, `--strict-privacy` masking, and `markdown`/`json`/`csv` outputs).
+- **Rules, Links & Privacy Hygiene**: Enforces `24,000`-byte per-file caps, `< 4,000`-token combined always-on rules, zero frontmatter in `AGENTS.md`, balanced code fences, valid relative Markdown links across all tracked docs (`docs/**/*.md`), rules, skills, and agents, and zero leaked secrets or private identifiers.
 - **Installer & Zero-Pollution**: Runs `setup.sh` syntax, `--help`, `--dry-run`, `--validate`, isolated temp-`HOME` install/idempotency/space-path/backup tests, and verifies zero AGY files exist inside `$KIRO_CONFIG_ROOT`.
 
 See also: [Cheatsheet](cheatsheet.md) · [Orchestration & Models](orchestration-and-models.md)

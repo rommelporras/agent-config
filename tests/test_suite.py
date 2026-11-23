@@ -482,6 +482,193 @@ class TestLiveHooksAndStatusline(unittest.TestCase):
             self.assertNotIn("git:", clean_fb)
             self.assertIn("ctx:0.0%", clean_fb)
 
+    def test_statusline_cache_and_quota_telemetry(self) -> None:
+        script = str(PROJECT_ROOT / "statusline" / "statusline.sh")
+        env = {**os.environ, "HOME": "/home/testuser"}
+        ansi_re = re.compile(r"\x1b\[[0-9;]*m")
+
+        # 1. Cache hit %: omitted omitzero keys (0% red, 70% yellow, 100% green)
+        cases = [
+            ({"input_tokens": 1000}, "cache:0%", "\x1b[0;31mcache:0%\x1b[0m"),
+            ({"cache_read_input_tokens": 700, "input_tokens": 300}, "cache:70%", "\x1b[0;33mcache:70%\x1b[0m"),
+            ({"cache_read_input_tokens": 5000}, "cache:100%", "\x1b[0;32mcache:100%\x1b[0m"),
+        ]
+        for usage, plain_expect, colored_expect in cases:
+            payload = json.dumps({"model": "M", "cwd": "/tmp", "context_window": {"used_percentage": 10, "current_usage": usage}})
+            res = subprocess.run([script], input=payload, env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("\\033", res.stdout)
+            self.assertIn(colored_expect, res.stdout)
+            self.assertIn(plain_expect, ansi_re.sub("", res.stdout))
+
+        # Zero-denominator, empty, missing, or invalid current_usage must omit cache:
+        for bad_usage in (None, {}, {"input_tokens": 0, "cache_read_input_tokens": 0}, {"input_tokens": True}, {"input_tokens": -5}, {"input_tokens": "100"}):
+            cw: Dict[str, Any] = {"used_percentage": 10}
+            if bad_usage is not None:
+                cw["current_usage"] = bad_usage
+            res = subprocess.run([script], input=json.dumps({"cwd": "/tmp", "context_window": cw}), env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("cache:", ansi_re.sub("", res.stdout))
+
+        # 2. Quota %: flat .quota, keyed map .quota, and .quotas array (taking minimum)
+        quota_cases = [
+            ({"quota": {"remaining_fraction": 0.65}}, "\x1b[0;32mquota:65%\x1b[0m"),
+            ({"quota": {"a": {"remaining_fraction": 0.8}, "b": {"remaining_fraction": 0.35}}}, "\x1b[0;33mquota:35%\x1b[0m"),
+            ({"quotas": [{"remaining_fraction": 0.9}, {"remaining_fraction": 0.12}]}, "\x1b[0;31mquota:12%\x1b[0m"),
+        ]
+        for extra, colored_expect in quota_cases:
+            payload = {"model": "M", "cwd": "/tmp", "context_window": {"used_percentage": 5}, **extra}
+            res = subprocess.run([script], input=json.dumps(payload), env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("\\033", res.stdout)
+            self.assertIn(colored_expect, res.stdout)
+
+        # Out-of-range or malformed quota values must omit quota:
+        for bad_quota in ({"quota": {"remaining_fraction": 1.5}}, {"quota": {"remaining_fraction": -0.1}}, {"quotas": [{"remaining_fraction": "0.5"}, {"remaining_fraction": True}]}):
+            res = subprocess.run([script], input=json.dumps({"cwd": "/tmp", **bad_quota}), env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("quota:", ansi_re.sub("", res.stdout))
+
+        # 3. Segment ordering + jq-absent fallback
+        ordered_payload = json.dumps(
+            {
+                "model": "Orchestrator (Neon)",
+                "cwd": "/tmp",
+                "vcs": {"branch": "main"},
+                "context_window": {"used_percentage": 20, "current_usage": {"cache_read_input_tokens": 900, "input_tokens": 100}},
+                "quota": {"remaining_fraction": 0.75},
+                "subagents": [{"name": "research"}],
+            }
+        )
+        res = subprocess.run([script], input=ordered_payload, env=env, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        clean_ord = ansi_re.sub("", res.stdout).strip()
+        self.assertEqual(clean_ord, "[AGY] Orchestrator (Neon) | /tmp | git:main | ctx:20.0% | cache:90% | quota:75% | agents:1")
+
+        with tempfile.TemporaryDirectory() as no_jq_bin:
+            for tool in ("cat", "printf", "bash"):
+                found = shutil.which(tool)
+                if found:
+                    (Path(no_jq_bin) / tool).symlink_to(found)
+            no_jq_env = {"HOME": "/home/testuser", "PATH": no_jq_bin}
+            fb = subprocess.run([script], input=ordered_payload, env=no_jq_env, capture_output=True, text=True)
+            self.assertEqual(fb.returncode, 0, fb.stderr)
+            clean_fb = ansi_re.sub("", fb.stdout)
+            self.assertIn("Orchestrator (Neon)", clean_fb)
+            self.assertNotIn("cache:", clean_fb)
+            self.assertNotIn("quota:", clean_fb)
+
+    def test_repo_map_and_session_start_integration(self) -> None:
+        if not shutil.which("git"):
+            self.skipTest("git binary not on PATH")
+
+        repo_map_bin = str(PROJECT_ROOT / "hooks" / "scripts" / "repo_map.py")
+        session_start_bin = str(PROJECT_ROOT / "hooks" / "scripts" / "session_start.sh")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir) / "repo"
+            ws.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=ws, check=True)
+            (ws / "cli.py").write_text("def run_cli():\n    pass\n\ndef _priv():\n    pass\n", encoding="utf-8")
+            (ws / "scripts").mkdir()
+            (ws / "scripts" / "helper.sh").write_text("#!/usr/bin/env bash\nbuild_index() {\n  echo ok\n}\n_secret_fn() {\n  true\n}\n", encoding="utf-8")
+            (ws / "utils").mkdir()
+            (ws / "utils" / "math.py").write_text("def calc():\n    return 1\n", encoding="utf-8")
+            (ws / "hooks").mkdir()
+            (ws / "hooks" / "init.ts").write_text("export function initHook() {}\nexport const VAL = 1;\n", encoding="utf-8")
+            (ws / "core").mkdir()
+            (ws / "core" / "api.go").write_text("package core\nfunc Serve() {}\nfunc internal() {}\ntype Config struct{}\n", encoding="utf-8")
+            (ws / "zzz").mkdir()
+            (ws / "zzz" / "late.py").write_text("class LateClass:\n    pass\n", encoding="utf-8")
+            (ws / "aaa").mkdir()
+            (ws / "aaa" / "alpha.py").write_text("def AlphaOne():\n    pass\ndef AlphaTwo():\n    pass\n", encoding="utf-8")
+            (ws / "bbb").mkdir()
+            (ws / "bbb" / "beta.py").write_text("def BetaOne():\n    pass\ndef BetaTwo():\n    pass\n", encoding="utf-8")
+            (ws / "node_modules").mkdir()
+            (ws / "node_modules" / "a.js").write_text("export function IgnoredMod() {}\n", encoding="utf-8")
+            (ws / "tests").mkdir()
+            (ws / "tests" / "test_foo.py").write_text("def test_ignored():\n    pass\n", encoding="utf-8")
+            (ws / "dist").mkdir()
+            (ws / "dist" / "app.min.js").write_text("export function MinIgnored() {}\n", encoding="utf-8")
+            (ws / "broken.py").symlink_to(ws / "does-not-exist.py")
+            outside = Path(tmpdir) / "outside.py"
+            outside.write_text("def OutsideLeak():\n    pass\n", encoding="utf-8")
+            (ws / "escape.py").symlink_to(outside)
+            (ws / "README.md").write_text("# Docs\n", encoding="utf-8")
+            (ws / "zzz" / "binbytes.py").write_bytes(b"\xff\xfe\ndef ok_sym():\n    pass\n")
+
+            subprocess.run(["git", "add", "-A"], cwd=ws, check=True)
+
+            out = subprocess.run([repo_map_bin, str(ws)], capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            text = out.stdout
+            self.assertTrue(text.startswith("Codebase map (reuse existing symbols; read files only when needed): "))
+            self.assertNotIn("\n", text.rstrip("\n"))
+            self.assertNotIn("  ", text)
+            for expected_sym in ("run_cli", "build_index", "calc", "initHook", "Serve", "Config", "LateClass", "ok_sym", "./:"):
+                self.assertIn(expected_sym, text)
+            for forbidden_sym in ("_priv", "_secret_fn", "internal", "IgnoredMod", "test_ignored", "MinIgnored", "OutsideLeak"):
+                self.assertNotIn(forbidden_sym, text)
+            # Prioritized shared dirs appear before non-priority zzz/
+            self.assertLess(text.index("scripts/:"), text.index("zzz/:"))
+
+            # Budget cap + truncation marker
+            capped = subprocess.run([repo_map_bin, str(ws)], env={**os.environ, "AGY_REPO_MAP_CHARS": "220"}, capture_output=True, text=True)
+            self.assertEqual(capped.returncode, 0, capped.stderr)
+            self.assertLessEqual(len(capped.stdout.strip()), 220)
+            self.assertIn("dirs)", capped.stdout)
+
+            # AGY_REPO_MAP=0 disables
+            disabled = subprocess.run([repo_map_bin, str(ws)], env={**os.environ, "AGY_REPO_MAP": "0"}, capture_output=True, text=True)
+            self.assertEqual(disabled.returncode, 0)
+            self.assertEqual(disabled.stdout, "")
+
+            # Ineligible workspaces ($HOME, /, non-Git, doc-only Git, missing git)
+            non_git = Path(tmpdir) / "non_git"
+            non_git.mkdir()
+            (non_git / "a.py").write_text("def x():\n    pass\n", encoding="utf-8")
+            doc_only = Path(tmpdir) / "doc_only"
+            doc_only.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=doc_only, check=True)
+            (doc_only / "README.md").write_text("# Docs\n", encoding="utf-8")
+            subprocess.run(["git", "add", "README.md"], cwd=doc_only, check=True)
+
+            for bad_ws in (str(Path.home()), "/", str(non_git), str(doc_only)):
+                r = subprocess.run([repo_map_bin, bad_ws], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0)
+                self.assertEqual(r.stdout, "", f"Expected empty repo_map for {bad_ws}, got: {r.stdout}")
+
+            with tempfile.TemporaryDirectory() as no_git_bin:
+                py_bin = shutil.which("python3")
+                assert py_bin is not None
+                (Path(no_git_bin) / "python3").symlink_to(py_bin)
+                no_git = subprocess.run([repo_map_bin, str(ws)], env={"PATH": no_git_bin, "HOME": str(Path.home())}, capture_output=True, text=True)
+                self.assertEqual(no_git.returncode, 0)
+                self.assertEqual(no_git.stdout, "")
+
+            # SessionStart integration
+            ss = subprocess.run(
+                [session_start_bin],
+                input=json.dumps({"workspacePaths": [str(ws)], "modelName": "Orchestrator (Neon)"}),
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ss.returncode, 0, ss.stderr)
+            ss_msg = json.loads(ss.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("Codebase map", ss_msg)
+            self.assertNotIn("\n", ss_msg)
+            self.assertNotIn("  ", ss_msg)
+
+            ss_off = subprocess.run(
+                [session_start_bin],
+                input=json.dumps({"workspacePaths": [str(ws)], "modelName": "Orchestrator (Neon)"}),
+                env={**os.environ, "AGY_REPO_MAP": "0"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(ss_off.returncode, 0, ss_off.stderr)
+            self.assertNotIn("Codebase map", json.loads(ss_off.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"])
+
 
 class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
     """Verify rule sizes, token budgets, frontmatter, markdown links, fences, and privacy."""
@@ -534,11 +721,13 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         commit_text = (PROJECT_ROOT / "skills" / "commit" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn(">= 3", commit_text)
         self.assertIn("Repo-Convention-First", commit_text)
+        retro_text = (PROJECT_ROOT / "skills" / "retro" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("analyze_usage.py", retro_text)
 
     def test_markdown_links_fences_and_public_privacy(self) -> None:
         md_files = (
             [PROJECT_ROOT / "README.md", PROJECT_ROOT / "AGENTS.md"]
-            + sorted((PROJECT_ROOT / "docs").glob("*.md"))
+            + sorted((PROJECT_ROOT / "docs").rglob("*.md"))
             + sorted((PROJECT_ROOT / ".agents" / "rules").glob("*.md"))
             + sorted((PROJECT_ROOT / ".agents" / "agents").glob("*.md"))
             + sorted((PROJECT_ROOT / "skills").glob("*/SKILL.md"))
@@ -605,6 +794,14 @@ class TestSetupAndZeroPollution(unittest.TestCase):
         ):
             res_syn = subprocess.run(["bash", "-n", str(PROJECT_ROOT / script_rel)], capture_output=True, text=True)
             self.assertEqual(res_syn.returncode, 0, f"bash -n failed for {script_rel}:\n{res_syn.stderr}")
+
+        for py_rel in (
+            "hooks/scripts/repo_map.py",
+            "skills/retro/scripts/analyze_usage.py",
+        ):
+            py_path = PROJECT_ROOT / py_rel
+            self.assertTrue(py_path.is_file(), f"Missing python helper: {py_rel}")
+            self.assertTrue(bool(py_path.stat().st_mode & stat.S_IXUSR), f"Not executable: {py_rel}")
 
         setup = str(PROJECT_ROOT / "setup.sh")
         for flag in ("--help", "--dry-run", "--validate"):
@@ -752,6 +949,238 @@ class TestSetupAndZeroPollution(unittest.TestCase):
                 fp = Path(root) / name
                 if fp.is_symlink():
                     self.assertFalse(str(fp.resolve()).startswith(str(PROJECT_ROOT)), f"Cross symlink: {fp}")
+
+
+class TestUsageAnalyzer(unittest.TestCase):
+    """Verify skills/retro/scripts/analyze_usage.py parsing, detectors, privacy, and outputs."""
+
+    def test_single_transcript_detectors_formats_and_privacy(self) -> None:
+        script = str(PROJECT_ROOT / "skills" / "retro" / "scripts" / "analyze_usage.py")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            brain = Path(tmpdir) / "brain"
+            sess_dir = brain / "11111111-aaaa-bbbb-cccc-222222222222" / ".system_generated" / "logs"
+            sess_dir.mkdir(parents=True)
+            tr_path = sess_dir / "transcript.jsonl"
+
+            secret_thinking = "RAW_THINKING_SHOULD_NEVER_APPEAR_IN_REPORT " + ("x" * 2100)
+            records: List[Any] = [
+                {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": "2026-11-21T10:00:00Z", "content": "RAW_USER_PROMPT_DO_NOT_LEAK"},
+                {"step_index": 1, "source": "SYSTEM_SDK", "type": "SYSTEM_MESSAGE", "status": "DONE", "created_at": "2026-11-21T10:00:00Z", "content": "sys"},
+                # Turn 0 cold_start (turn0_input=12000), serial read 1
+                {
+                    "step_index": 2,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-21T10:00:01Z",
+                    "model": "gemini-pro-orchestrator-neon",
+                    "input_tokens": 12000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 100,
+                    "thinking": secret_thinking,
+                    "tool_calls": [{"name": "read_file", "args": {"Path": json.dumps("/home/alice/secret-proj/foo.py"), "StartLine": "1", "EndLine": "50"}}],
+                },
+                {"step_index": 3, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-11-21T10:00:02Z", "content": "file part 1"},
+                # Serial read 2 + ByteOffset continuation read (must NOT count as duplicate) + good cache hit
+                {
+                    "step_index": 4,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-21T10:00:05Z",
+                    "model": "gemini-pro-orchestrator-neon",
+                    "input_tokens": 500,
+                    "cache_read_tokens": 12000,
+                    "output_tokens": 80,
+                    "thinking": "short",
+                    "tool_calls": [{"name": "read_file", "args": {"Path": json.dumps("/home/alice/secret-proj/foo.py"), "StartLine": "1", "EndLine": "50", "ByteOffset": "46080"}}],
+                },
+                {"step_index": 5, "source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-11-21T10:00:06Z", "content": "file cont"},
+                # Model switch -> cache miss spike (model_switch) + duplicate overlapping read_file
+                {
+                    "step_index": 6,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-21T10:00:10Z",
+                    "model": "gemini-flash-worker-agy",
+                    "input_tokens": 6000,
+                    "cache_read_tokens": 2000,
+                    "output_tokens": 120,
+                    "thinking": "",
+                    "tool_calls": [
+                        {"name": "read_file", "args": {"Path": json.dumps("/home/alice/secret-proj/foo.py"), "StartLine": "10", "EndLine": "60"}},
+                        {"name": "run_command", "args": {"CommandLine": json.dumps("git status")}},
+                    ],
+                },
+                {"step_index": 7, "source": "MODEL", "type": "GENERIC", "status": "ERROR", "created_at": "2026-11-21T10:00:11Z", "content": "RAW_TOOL_ERROR_SECRET"},
+                # Retry cluster (same command repeated) + idle_ttl_gap (>5 min)
+                {
+                    "step_index": 8,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-21T10:06:30Z",
+                    "model": "gemini-flash-worker-agy",
+                    "input_tokens": 7000,
+                    "cache_read_tokens": 1000,
+                    "output_tokens": 90,
+                    "thinking": "",
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps("git status")}}],
+                },
+                {"step_index": 9, "source": "MODEL", "type": "GENERIC", "status": "ERROR", "created_at": "2026-11-21T10:06:31Z", "content": "RAW_TOOL_ERROR_SECRET_2", "truncated_fields": ["content"]},
+                # heavy_tool_output spike
+                {
+                    "step_index": 10,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-21T10:06:35Z",
+                    "model": "gemini-flash-worker-agy",
+                    "input_tokens": 8000,
+                    "cache_read_tokens": 1000,
+                    "output_tokens": 50,
+                    "thinking": "",
+                    "tool_calls": [],
+                },
+                # context_shift spike
+                {
+                    "step_index": 11,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-21T10:06:40Z",
+                    "model": "gemini-flash-worker-agy",
+                    "input_tokens": 6000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 40,
+                    "thinking": "",
+                    "tool_calls": [],
+                },
+            ]
+            lines = [json.dumps(r) for r in records]
+            lines.insert(3, "{corrupt json line")
+            tr_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            # JSON format
+            res_json = subprocess.run([script, "--transcript", str(tr_path), "--format", "json"], capture_output=True, text=True)
+            self.assertEqual(res_json.returncode, 0, res_json.stderr)
+            out_text = res_json.stdout
+            self.assertNotIn("/home/alice", out_text)
+            self.assertNotIn("RAW_THINKING_SHOULD_NEVER_APPEAR_IN_REPORT", out_text)
+            self.assertNotIn("RAW_USER_PROMPT_DO_NOT_LEAK", out_text)
+            self.assertNotIn("RAW_TOOL_ERROR_SECRET", out_text)
+
+            data = json.loads(out_text)
+            self.assertEqual(len(data["sessions"]), 1)
+            sess = data["sessions"][0]
+            self.assertEqual(sess["summary"]["session_id"], "11111111-aaaa-bbbb-cccc-222222222222")
+            self.assertEqual(sess["summary"]["turn0_input"], 12000)
+            self.assertEqual(sess["summary"]["malformed_lines"], 1)
+            self.assertEqual(sess["summary"]["error_steps"], 2)
+            self.assertIn("gemini-pro-orchestrator-neon", sess["by_model"])
+            self.assertIn("gemini-flash-worker-agy", sess["by_model"])
+
+            det = sess["detectors"]
+            self.assertTrue(det["cold_start"])
+            spike_causes = [s["cause"] for s in det["cache_miss_spikes"]]
+            self.assertEqual(spike_causes, ["model_switch", "idle_ttl_gap", "heavy_tool_output", "context_shift"])
+            self.assertEqual(len(det["duplicate_reads"]), 1)
+            self.assertIn("~/secret-proj/foo.py", det["duplicate_reads"][0]["path"])
+            self.assertEqual(det["duplicate_reads"][0]["count"], 2)
+            self.assertGreaterEqual(len(det["serial_read_turns"]), 1)
+            self.assertEqual(len(det["retry_clusters"]), 1)
+            self.assertEqual(det["retry_clusters"][0]["tool"], "run_command")
+            self.assertEqual(det["retry_clusters"][0]["start_step"], 6)
+            self.assertEqual(det["retry_clusters"][0]["end_step"], 8)
+            self.assertEqual(det["thinking_heavy"]["count"], 1)
+
+            # Relative path from session root resolves session_id accurately
+            rel_res = subprocess.run(
+                [script, "--transcript", ".system_generated/logs/transcript.jsonl", "--format", "json"],
+                cwd=brain / "11111111-aaaa-bbbb-cccc-222222222222",
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(rel_res.returncode, 0, rel_res.stderr)
+            self.assertEqual(json.loads(rel_res.stdout)["sessions"][0]["summary"]["session_id"], "11111111-aaaa-bbbb-cccc-222222222222")
+
+            # Strict privacy on JSON output must mask project directory names & commands too
+            strict_json = subprocess.run([script, "--transcript", str(tr_path), "--strict-privacy", "--format", "json"], capture_output=True, text=True)
+            self.assertEqual(strict_json.returncode, 0, strict_json.stderr)
+            self.assertNotIn("11111111-aaaa-bbbb-cccc-222222222222", strict_json.stdout)
+            self.assertNotIn("secret-proj", strict_json.stdout)
+            self.assertNotIn("git status", strict_json.stdout)
+
+            # CSV format exact header
+            res_csv = subprocess.run([script, "--transcript", str(tr_path), "--format", "csv"], capture_output=True, text=True)
+            self.assertEqual(res_csv.returncode, 0, res_csv.stderr)
+            csv_lines = res_csv.stdout.strip().splitlines()
+            self.assertEqual(
+                csv_lines[0],
+                "session_id,started_at,duration_s,turns,turn0_input,input_tokens,cache_read_tokens,cache_hit_pct,output_tokens,thinking_chars,error_steps,retry_clusters,duplicate_reads,serial_read_turns,models",
+            )
+            self.assertEqual(len(csv_lines), 2)
+
+            # Markdown + --strict-privacy
+            res_md = subprocess.run([script, "--transcript", str(tr_path), "--strict-privacy"], capture_output=True, text=True)
+            self.assertEqual(res_md.returncode, 0, res_md.stderr)
+            self.assertNotIn("11111111-aaaa-bbbb-cccc-222222222222", res_md.stdout)
+            self.assertNotIn("secret-proj", res_md.stdout)
+
+            # Unreadable brain directory must not crash
+            locked_parent = Path(tmpdir) / "locked"
+            locked_parent.mkdir()
+            locked_brain = locked_parent / "brain"
+            locked_brain.mkdir()
+            os.chmod(locked_parent, 0o000)
+            try:
+                locked_res = subprocess.run([script, "--brain-dir", str(locked_brain), "--format", "json"], capture_output=True, text=True)
+                self.assertEqual(locked_res.returncode, 0, locked_res.stderr)
+                self.assertEqual(json.loads(locked_res.stdout)["aggregates"]["unreadable_sessions"], 1)
+            finally:
+                os.chmod(locked_parent, 0o755)
+
+            # Resumed session (step 0 has cache_read_tokens > 0 -> turn0_input None) & zero-model-step session
+            resumed_tr = brain / "22222222-aaaa-bbbb-cccc-333333333333" / ".system_generated" / "logs" / "transcript.jsonl"
+            resumed_tr.parent.mkdir(parents=True)
+            resumed_tr.write_text(
+                json.dumps(
+                    {
+                        "step_index": 0,
+                        "source": "MODEL",
+                        "type": "PLANNER_RESPONSE",
+                        "status": "DONE",
+                        "created_at": "2026-11-22T10:00:00Z",
+                        "model": "gemini-4-neon-high",
+                        "input_tokens": 500,
+                        "cache_read_tokens": 10000,
+                        "output_tokens": 50,
+                        "thinking": "",
+                        "tool_calls": [],
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            empty_tr = brain / "33333333-aaaa-bbbb-cccc-444444444444" / ".system_generated" / "logs" / "transcript.jsonl"
+            empty_tr.parent.mkdir(parents=True)
+            empty_tr.write_text(
+                json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": "2026-11-20T10:00:00Z", "content": "hi"}) + "\n",
+                encoding="utf-8",
+            )
+
+            res_brain = subprocess.run([script, "--brain-dir", str(brain), "--days", "30", "--limit", "2", "--format", "json"], capture_output=True, text=True)
+            self.assertEqual(res_brain.returncode, 0, res_brain.stderr)
+            brain_data = json.loads(res_brain.stdout)
+            self.assertEqual(len(brain_data["sessions"]), 2)
+
+            res_resumed = subprocess.run([script, "--transcript", str(resumed_tr), "--format", "json"], capture_output=True, text=True)
+            self.assertIsNone(json.loads(res_resumed.stdout)["sessions"][0]["summary"]["turn0_input"])
+
+            res_empty = subprocess.run([script, "--transcript", str(empty_tr), "--format", "json"], capture_output=True, text=True)
+            self.assertEqual(res_empty.returncode, 0, res_empty.stderr)
+            self.assertIsNone(json.loads(res_empty.stdout)["sessions"][0]["summary"]["cache_hit_pct"])
 
 
 if __name__ == "__main__":

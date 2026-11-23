@@ -36,9 +36,9 @@ Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` 
 ## Daily Workflow in External Repositories
 
 1. **Launch plain `agy`** inside any repository: defaults to **`Orchestrator (Neon)`**, **`agentMode: auto`**, and **`enableTerminalSandbox: true`**, so safe in-sandbox reads and tests run automatically without `--dangerously-skip-permissions` while `ask` gates still guard commits, pushes, and package installs (see [Architecture & Safety](docs/architecture-and-safety.md)).
-2. **Read-only convention discovery**: Global `SessionStart` (`hooks/global-hooks.json`) surfaces local `docs/context/Conventions.md` and optional `.kiro/steering/*.md` paths without writing AGY files into external repos.
+2. **Read-only convention discovery & repo map**: Global `SessionStart` (`hooks/global-hooks.json`) surfaces local `docs/context/Conventions.md` and optional `.kiro/steering/*.md` paths alongside a compact public symbol map (`AGY_REPO_MAP=0` disables) without writing AGY files into external repos.
 3. **Flip planner or spec first**: Use `/model` to switch Planner between **`Neon`** and **`Argon`** (see [Orchestration & Models](docs/orchestration-and-models.md)), `/grill-me` for quick alignment interviews, or the [design-spec](skills/design-spec/SKILL.md) skill for saved specs.
-4. **Review & improve**: Run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work; use `/learn` or the propose-only [retro](skills/retro/SKILL.md) skill after friction.
+4. **Review & improve**: Run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work; use `/learn` or the propose-only [retro](skills/retro/SKILL.md) skill (backed by `skills/retro/scripts/analyze_usage.py`) after friction.
 5. **Commit safely**: Run the [commit](skills/commit/SKILL.md) skill (matches repo commit conventions, guards `main`/`master`, scans secrets/attribution, enforces verification gates, and never auto-pushes).
 
 ---
@@ -60,14 +60,18 @@ antigravity-config/
 │   └── orchestration-and-models.md      # Model roster, 4-tier orchestration & quota failover
 ├── hooks/
 │   ├── global-hooks.json                # Global SessionStart hook (zero-copy convention discovery)
-│   └── scripts/session_start.sh         # Emits startup status + detected external convention paths
+│   └── scripts/
+│       ├── repo_map.py                  # Compact public symbol map for SessionStart (AGY_REPO_MAP=0 disables)
+│       └── session_start.sh             # Emits startup status, detected convention paths & repo map
 ├── mcp/mcp_config.json                  # Path-agnostic filesystem MCP server template
 ├── settings/settings.json               # Orchestrator (Neon), auto mode, sandbox, Deny > Ask > Allow
 ├── skills/
 │   ├── commit/SKILL.md                  # Repo-convention-first commit, secret/test gate & body rules
 │   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec verification
-│   └── retro/SKILL.md                   # Propose-only transcript & harness audit skill
-├── statusline/statusline.sh             # ANSI statusline (model, cwd, optional git branch, ctx, subagents)
+│   └── retro/
+│       ├── SKILL.md                     # Propose-only transcript & harness audit skill
+│       └── scripts/analyze_usage.py     # Offline transcript, cache-hit & waste-detector analyzer
+├── statusline/statusline.sh             # ANSI statusline (model, cwd, git, ctx, cache, quota, subagents)
 ├── tests/
 │   ├── run_tests.sh                     # Test suite entry point
 │   └── test_suite.py                    # Schema, live agy CLI, hook, statusline, setup & privacy tests

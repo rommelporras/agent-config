@@ -35,7 +35,7 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | `design-spec` skill | Authoring a saved design spec / RFC | Enforces a no-code gate, 3-assumption stress test, spec skeleton & `code-auditor` check. |
 | `commit` skill | When explicitly ready to commit | Matches repo commit conventions first, scans secrets/attribution, runs gates & writes commit bodies. |
 | `/learn` | Right after a single correction | Interactive AGY command creating a propose-only rule/skill diff (`learning_proposal.md`). |
-| `retro` skill | End of a friction-heavy session / weekly | Propose-only audit of `transcript.jsonl`, permissions, planner routing & rule bloat. |
+| `retro` skill | End of a friction-heavy session / weekly | Propose-only audit of `transcript.jsonl` (`analyze_usage.py` cache/token/waste report), permissions, planner routing & rule bloat. |
 | `/ponytail` (`lite\|full\|ultra`) *(optional `ponytail` plugin)* | Everyday implementation | Keeps diffs minimal (`full` default); `ultra` pushes back on bloat. |
 | `/ponytail-review`, `-audit`, `-debt` *(optional `ponytail` plugin)* | Diff review / cleanup / tech debt | Reviews correctness & bloat, audits whole repos, or lists `shortcut:` debt. |
 
@@ -80,6 +80,7 @@ kubectl get pods
 ./setup.sh --dry-run                      # Preview setup without modifying disk
 ./setup.sh --no-backup --force            # Replace existing non-symlink target files without .bak copies
 ./tests/run_tests.sh                      # Run full behavioral test suite
+python3 ~/.gemini/config/skills/retro/scripts/analyze_usage.py --days 7 --format markdown  # Offline token/cache audit
 ```
 
 To trust additional directories (including paths with spaces), set colon-separated `AGY_EXTRA_TRUSTED_WORKSPACES="/path/one:/path/with spaces"` in `.env.local` and re-run `./setup.sh`.

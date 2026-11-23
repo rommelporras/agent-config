@@ -270,6 +270,29 @@ validate_configs() {
         echo "[VALID] Executable & syntax confirmed: ${script}"
     done
 
+    local py_scripts=()
+    for py_script in "${SCRIPT_DIR}/hooks/scripts"/*.py "${SCRIPT_DIR}/skills"/*/scripts/*.py; do
+        if [ -e "${py_script}" ]; then
+            py_scripts+=("${py_script}")
+        fi
+    done
+
+    for py_script in "${py_scripts[@]}"; do
+        if [ ! -f "${py_script}" ]; then
+            echo "[ERROR] Python helper not found: ${py_script}" >&2
+            exit 1
+        fi
+        if [ ! -x "${py_script}" ]; then
+            echo "[ERROR] Python helper is not executable: ${py_script}" >&2
+            exit 1
+        fi
+        if ! python3 -B -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]); compile(p.read_text(encoding="utf-8"), str(p), "exec")' "${py_script}"; then
+            echo "[ERROR] Syntax error in Python helper: ${py_script}" >&2
+            exit 1
+        fi
+        echo "[VALID] Executable & syntax confirmed: ${py_script}"
+    done
+
     echo "[VALIDATE] All configuration files validated successfully."
 }
 
@@ -421,7 +444,7 @@ main() {
         mkdir -p "${AGY_CONFIG_DIR}"
         mkdir -p "${SCRIPT_DIR}/.agents"
         chmod +x "${SCRIPT_DIR}/statusline/statusline.sh"
-        for script in "${SCRIPT_DIR}/hooks/scripts"/*.sh; do
+        for script in "${SCRIPT_DIR}/hooks/scripts"/*.sh "${SCRIPT_DIR}/hooks/scripts"/*.py "${SCRIPT_DIR}/skills"/*/scripts/*.py; do
             if [ -e "${script}" ]; then
                 chmod +x "${script}"
             fi

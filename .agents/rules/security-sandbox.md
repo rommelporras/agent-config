@@ -5,7 +5,7 @@ trigger: always_on
 # Security, Sandbox & Infrastructure Guardrails
 
 ## 1. Boundary & Privacy Invariants
-- Confine writes strictly to the active workspace; never modify host system paths (`/etc`, `/usr`, `/boot`, `/var`), optional `$KIRO_CONFIG_ROOT`, or unrelated sibling repositories.
+- Confine writes strictly to the active workspace; never modify host system paths (`/etc`, `/usr`, `/boot`, `/var`) or unrelated sibling repositories.
 - Never embed secrets, private tokens, personal usernames, hostnames, account IDs, or proprietary corporate identifiers in public-repository configs, rules, skills, or tests.
 
 ## 2. Credential & Secret Protection
