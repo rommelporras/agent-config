@@ -85,4 +85,4 @@ Executed via `./tests/run_tests.sh`:
 - **Rules, Links & Privacy Hygiene**: Enforces `24,000`-byte per-file caps, `< 4,000`-token combined always-on rules, zero frontmatter in `AGENTS.md`, balanced code fences, valid relative Markdown links across all tracked docs (`docs/**/*.md`), rules, skills, and agents, and zero leaked secrets or private identifiers.
 - **Installer & Zero-Pollution**: Runs `setup.sh` syntax, `--help`, `--dry-run`, `--validate`, isolated temp-`HOME` install/idempotency/space-path/backup tests, and verifies zero AGY files exist inside `$KIRO_CONFIG_ROOT`.
 
-See also: [Cheatsheet](cheatsheet.md) · [Orchestration & Models](orchestration-and-models.md)
+See also: [Cheatsheet](cheatsheet.md) · [Desktop App (Antigravity 2.0)](desktop-app.md) · [Orchestration & Models](orchestration-and-models.md)
