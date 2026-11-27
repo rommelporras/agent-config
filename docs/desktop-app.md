@@ -11,14 +11,14 @@ Antigravity 2.0 and `agy` CLI share `~/.gemini/config/` and conversation transcr
 | Capability | Antigravity 2.0 Desktop | `agy` CLI (WSL) |
 |---|---|---|
 | **Workspace `AGENTS.md` & global `.agents/rules/`** | Shared | Shared |
-| **Global `skills/`, `code-auditor`, optional plugins** | Shared | Shared |
-| **Global `SessionStart` hook (`repo_map.py`)** | Shared | Shared |
-| **Transcripts (`retro` / `analyze_usage.py`)** | Shared (`~/.gemini/antigravity/brain/`) | Shared (`~/.gemini/antigravity/brain/`) |
+| **Global `skills/`, `code-auditor`, specialist reviewers, optional plugins** | Shared | Shared |
+| **Global `SessionStart` hook (`session_start.sh`)** | Shared | Shared |
+| **Transcripts (`retro` / `analyze_usage.py`)** | `~/.gemini/antigravity/brain/` (pass `--brain-dir ~/.gemini/antigravity/brain`) | `~/.gemini/antigravity-cli/brain/` (default `--brain-dir`) |
 | **Runtime `settings.json` (`permissions`, `model`, `trustedWorkspaces`)** | GUI Settings (**This Computer** tab for WSL) | `~/.gemini/antigravity-cli/settings.json` |
 | **Custom ANSI `statusline/statusline.sh`** | Not supported | Supported |
-| **Headless `-p`, `agy plugin validate --strict`, `./tests/run_tests.sh`** | Not supported | Supported |
+| **Headless `-p`, `agy plugin validate --strict`, `agy agents`** | Not supported (`./tests/run_tests.sh` runs with `agy` checks skipped) | Supported |
 
-> **WSL Scope Note**: When opening a WSL Ubuntu workspace in Antigravity 2.0, permission rules are evaluated from the **`This Computer`** tab (not `Remote`).
+> **WSL Scope Note**: When opening a WSL Ubuntu workspace in Antigravity 2.0, permission rules are evaluated from the **`This Computer`** tab (not `Remote`). For Windows Desktop + WSL CLI setups, verify `~/.gemini/config/` discovery on both surfaces before assuming they share the same home directory.
 
 ---
 
@@ -36,45 +36,45 @@ Open **Settings (`Ctrl + ,`) → General → Permissions**:
 Open **Settings → General → Permissions → Advanced → Tool permissions → Open → Terminal commands → Open** on the **`This Computer`** tab:
 
 - Paste patterns starting with `regex:...` (omit the CLI `command(...)` wrapper).
-- Skip the 44 CLI `allow` rules (`Auto` / `Default` already runs safe in-sandbox commands without prompting).
+- Skip the CLI `allow` rules (`Auto` / `Default` already runs safe in-sandbox commands without prompting).
 - Verify **zero rows remain on `Allow`** after adding (the UI sorts `Allow` → `Ask` → `Deny`).
 
 ### 6 `Deny` Rules
 
 1. **Destructive host / OS commands** (`sudo`, `dd`, `mkfs`, `shutdown`, `reboot`, `rm -rf /`, `--no-preserve-root`, fork bomb):
    ```text
-   regex:(^|[;&|]\s*)(sudo|dd|mkfs(\.\w+)?|shutdown|reboot)(\s|$)|\brm\b.*(--no-preserve-root|(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r)\s+/(\*|\s|$))|:\(\)\{
+   regex:(^|[;&|]\s*)(sudo|dd|mkfs(\.\w+)?|shutdown|reboot)(\s|$)|\brm\b[^;&|\n]*(--no-preserve-root|(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|-r\s+-f|-f\s+-r)\s+/(\*|\s|[;&|]|$))|:\(\)\{
    ```
 2. **Destructive & protected-branch Git** (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`, pushes to `main`/`master` or `+` refspecs, `git clean -f`, `git reset --hard`):
    ```text
-   regex:\bgit\b(\s+-\S+(\s+\S+)?)*\s+(push\b.*(--force(-with-lease|-if-includes)?|\s-f(\s|$)|\s(\S*:|refs/heads/)?(main|master)(\s|$)|\s\+\S+)|clean\b.*(-[a-zA-Z]*f|--force)|reset\b.*--hard)
+   regex:\bgit\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(push\b[^;&|\n]*(--force(-with-lease|-if-includes)?|\s-f(\s|[;&|]|$)|\s(\S*:)?(refs/heads/)?(main|master)(\s|[;&|]|$)|\s\+\S+)|clean\b[^;&|\n]*(-[a-zA-Z]*f|--force)|reset\b[^;&|\n]*--hard)
    ```
 3. **Mutating Terraform** (`apply`, `destroy`, `import`, `taint`, `untaint`, `force-unlock`, `state rm|mv|push|replace-provider`):
    ```text
-   regex:\bterraform\b.*(\b(apply|destroy|import|taint|untaint|force-unlock)\b|\bstate\s+(rm|mv|push|replace-provider)\b)
+   regex:\bterraform\b[^;&|\n]*(\b(apply|destroy|import|taint|untaint|force-unlock)\b|\bstate\s+(rm|mv|push|replace-provider)\b)
    ```
 4. **Mutating `kubectl`** (`apply`, `create`, `delete`, `edit`, `patch`, `scale`, `exec`, `drain`, `cordon`, `uncordon`, `taint`, `run`, `cp`, `set`, `label`, `annotate`, `replace`, `expose`, `autoscale`, `debug`, `rollout restart|undo|pause|resume`):
    ```text
-   regex:\bkubectl\b(\s+-\S+(\s+\S+)?)*\s+(apply|create|delete|edit|patch|scale|exec|drain|cordon|uncordon|taint|run|cp|set|label|annotate|replace|expose|autoscale|debug|rollout\b.*\b(restart|undo|pause|resume))\b
+   regex:\bkubectl\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(apply|create|delete|edit|patch|scale|exec|drain|cordon|uncordon|taint|run|cp|set|label|annotate|replace|expose|autoscale|debug|rollout\b[^;&|\n]*\b(restart|undo|pause|resume))\b
    ```
 5. **Mutating Helm** (`install`, `upgrade`, `delete`, `uninstall`, `rollback`):
    ```text
-   regex:\bhelm\b(\s+-\S+(\s+\S+)?)*\s+(install|upgrade|delete|uninstall|rollback)\b
+   regex:\bhelm\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(install|upgrade|delete|uninstall|rollback)\b
    ```
 6. **Mutating & secret-reading AWS CLI** (keeps read-only `describe-*`/`list-*`/`get-*` allowed except Secrets Manager, SSM parameters, and ECR login passwords):
    ```text
-   regex:\baws\b.*(\b(create|delete|update|put|modify|terminate|start|stop|run|register|deregister|enable|disable|attach|detach|tag|untag)-|\binvoke\b|\bs3\s+(rm|rb|mb|cp|mv|sync)\b|\bcloudformation\s+deploy\b|\bsecretsmanager\s+get-secret-value\b|\bssm\s+get-parameter|\becr\s+get-login-password\b)
+   regex:\baws\b[^;&|\n]*(\b(create|delete|update|put|modify|terminate|start|stop|run|register|deregister|enable|disable|attach|detach|tag|untag)-|\binvoke\b|\bs3\s+(rm|rb|mb|cp|mv|sync)\b|\bcloudformation\s+deploy\b|\bsecretsmanager\s+get-secret-value\b|\bssm\s+get-parameter|\becr\s+get-login-password\b)
    ```
 
 ### 3 `Ask` Rules
 
 1. **Git state changes** (`commit`, `push`, `checkout`, `switch`, `branch -d|-D`):
    ```text
-   regex:\bgit\b(\s+-\S+(\s+\S+)?)*\s+(commit|push|checkout|switch|branch\s+-[dD])\b
+   regex:\bgit\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(commit|push|checkout|switch|branch\s+-[dD])\b
    ```
-2. **Package installs** (`uv pip install|add|sync|lock`, `pip`/`pip3 install`, `npm install`):
+2. **Package & module installs** (`uv pip install|add|sync|lock`, `pip`/`pip3 install`, `npm install|ci`, `go get|install|mod tidy`):
    ```text
-   regex:\b(uv\s+(pip\s+install|add|sync|lock)|pip3?\s+install|npm\s+install)\b
+   regex:\b(uv\s+(pip\s+install|add|sync|lock)|pip3?\s+install|npm\s+(install|ci)|go\s+(get|install|mod\s+tidy))\b
    ```
 3. **Docker `run` / `build`**:
    ```text
@@ -89,8 +89,7 @@ Open **Settings → General → Permissions → Advanced → Tool permissions �
 
 Open **Tool permissions → File access rules → Open** on the **`This Computer`** tab.
 
-> [!WARNING]
-> Antigravity does **not** expand `~` or filename globs (`*.env`, `**/.env`) in File Permissions. Entering `~/.ssh` triggers `sandbox configuration error: deny ~/.ssh: non-absolute file path` and breaks all sandboxed terminal commands.
+> **Warning**: Antigravity does **not** expand `~` or filename globs (`*.env`, `**/.env`) in File Permissions. Entering `~/.ssh` triggers `sandbox configuration error: deny ~/.ssh: non-absolute file path` and breaks all sandboxed terminal commands.
 
 - Always use **absolute paths** for host credential directories: `/home/<user>/.aws`, `/home/<user>/.ssh` (and optionally `/home/<user>/.gnupg`, `/home/<user>/.git-credentials`).
 - Use exact workspace-relative names (`.env`, `.env.local`) if you want to block reading workspace env files while keeping `.env.example` readable.

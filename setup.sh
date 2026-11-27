@@ -15,6 +15,7 @@ DRY_RUN=false
 FORCE=false
 BACKUP=true
 VALIDATE=false
+INSTALL_PLUGINS=false
 WORK_DIR=""
 
 # ------------------------------------------------------------------------------
@@ -24,6 +25,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GEMINI_HOME="${HOME}/.gemini"
 AGY_CLI_DIR="${GEMINI_HOME}/antigravity-cli"
 AGY_CONFIG_DIR="${GEMINI_HOME}/config"
+AGY_PLUGINS_DIR="${AGY_CONFIG_DIR}/plugins"
 
 # ------------------------------------------------------------------------------
 # Usage & Help
@@ -41,6 +43,7 @@ Options:
   -b, --backup      Create .bak backups of existing real files before symlinking (default: true)
       --no-backup   Disable backup creation when replacing files
   -v, --validate    Validate syntax, permissions patterns, and script integrity
+  -p, --plugins     Install or update third-party plugins into ~/.gemini/config/plugins/
   -w, --work-dir    Register a local workspace directory in .env.local and trustedWorkspaces
 
 Target System Locations:
@@ -50,7 +53,8 @@ Target System Locations:
                     ├── mcp_config.json
                     ├── skills/
                     ├── rules/
-                    └── agents/
+                    ├── agents/
+                    └── plugins/ (optional, with --plugins)
 
 Workspace Customizations:
   Project Root:     .agents/
@@ -86,6 +90,10 @@ parse_args() {
                 ;;
             -v|--validate)
                 VALIDATE=true
+                shift
+                ;;
+            -p|--plugins)
+                INSTALL_PLUGINS=true
                 shift
                 ;;
             -w|--work-dir)
@@ -421,6 +429,89 @@ create_symlink() {
 }
 
 # ------------------------------------------------------------------------------
+# Third-Party Plugin Sync (--plugins)
+# ------------------------------------------------------------------------------
+sync_plugins() {
+    local default_plugins
+    default_plugins=$'ponytail|https://github.com/dietrichgebert/ponytail.git|Lazy senior dev mode: minimal diffs and plain-English reviews.\nui-ux-pro-max|https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git|UI/UX design intelligence skill with local palette, typography, and accessibility search database.'
+    local plugin_spec="${AGY_PLUGINS:-${default_plugins}}"
+
+    if ! command -v git &>/dev/null; then
+        echo "[ERROR] git is required for --plugins." >&2
+        return 1
+    fi
+
+    if [ "$DRY_RUN" = false ]; then
+        mkdir -p "${AGY_PLUGINS_DIR}"
+    fi
+
+    local failed=0
+    while IFS='|' read -r name url desc; do
+        [ -z "${name}" ] && continue
+        local target="${AGY_PLUGINS_DIR}/${name}"
+
+        if [ "$DRY_RUN" = true ]; then
+            echo "[DRY-RUN] Sync plugin: ${name} (${url}) -> ${target}"
+            continue
+        fi
+
+        if [ -d "${target}/.git" ]; then
+            echo "[PLUGINS] Updating ${name}..."
+            if ! git -C "${target}" pull --ff-only; then
+                echo "[WARN] Failed to fast-forward ${name} at ${target}; resolve manually." >&2
+                failed=1
+                continue
+            fi
+        elif [ -e "${target}" ]; then
+            echo "[WARN] Non-git directory already exists at ${target}; skipping." >&2
+            continue
+        else
+            echo "[PLUGINS] Cloning ${name} from ${url}..."
+            if ! git clone --depth 1 "${url}" "${target}"; then
+                echo "[ERROR] Failed to clone ${name} from ${url}." >&2
+                failed=1
+                continue
+            fi
+        fi
+
+        # AGY plugin compatibility shim for repos using .claude/skills without root plugin.json
+        local exclude_file="${target}/.git/info/exclude"
+        mkdir -p "${target}/.git/info"
+        touch "${exclude_file}"
+
+        if [ ! -e "${target}/skills" ] && [ -d "${target}/.claude/skills" ]; then
+            ln -sfn ".claude/skills" "${target}/skills"
+            if ! grep -qxF -e '/skills' "${exclude_file}"; then
+                printf '/skills\n' >> "${exclude_file}"
+            fi
+        fi
+
+        if [ ! -f "${target}/plugin.json" ]; then
+            python3 - "${target}/plugin.json" "${name}" "${desc}" << 'PYEOF'
+import json, pathlib, sys
+
+out_path, p_name, p_desc = sys.argv[1:4]
+payload = {"name": p_name, "description": p_desc}
+pathlib.Path(out_path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+PYEOF
+            if ! grep -qxF -e '/plugin.json' "${exclude_file}"; then
+                printf '/plugin.json\n' >> "${exclude_file}"
+            fi
+        fi
+
+        if [ -f "${target}/plugin.json" ] && [ -d "${target}/skills" ]; then
+            echo "[OK] Plugin ready: ${name} -> ${target}"
+        else
+            echo "[WARN] Plugin ${name} synced to ${target} but missing plugin.json or skills/." >&2
+        fi
+    done <<< "${plugin_spec}"
+
+    if [ "$failed" -ne 0 ]; then
+        return 1
+    fi
+}
+
+# ------------------------------------------------------------------------------
 # Main Execution Orchestrator
 # ------------------------------------------------------------------------------
 main() {
@@ -490,6 +581,10 @@ main() {
             fi
         fi
     done
+
+    if [ "$INSTALL_PLUGINS" = true ]; then
+        sync_plugins
+    fi
 
     echo ""
     echo "[SUCCESS] Antigravity CLI configuration setup completed successfully."

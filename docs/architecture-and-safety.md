@@ -24,11 +24,11 @@ Antigravity CLI v1.5.12+ separates customization discovery from machine runtime 
 | `.local/mcp_config.json` | `~/.gemini/config/mcp_config.json` | **Global** (`filesystem` MCP server scoped to existing registered workspaces) |
 | `.local/global-hooks.json` | `~/.gemini/config/hooks.json` | **Global** (`SessionStart` zero-copy convention discovery) |
 | `.agents/rules/` | `~/.gemini/config/rules` | **Global** ([engineering-standards.md](../.agents/rules/engineering-standards.md), [security-sandbox.md](../.agents/rules/security-sandbox.md)) |
-| `.agents/agents/` | `~/.gemini/config/agents` | **Global** ([code-auditor.md](../.agents/agents/code-auditor.md)) |
-| `skills/` | `~/.gemini/config/skills` | **Global** ([commit](../skills/commit/SKILL.md), [design-spec](../skills/design-spec/SKILL.md), [retro](../skills/retro/SKILL.md)) |
+| `.agents/agents/` | `~/.gemini/config/agents` | **Global** ([code-auditor.md](../.agents/agents/code-auditor.md), [upgrade-provenance-reviewer.md](../.agents/agents/upgrade-provenance-reviewer.md), [state-transition-reviewer.md](../.agents/agents/state-transition-reviewer.md), [delivery-boundary-reviewer.md](../.agents/agents/delivery-boundary-reviewer.md)) |
+| `skills/` | `~/.gemini/config/skills` | **Global** ([commit](../skills/commit/SKILL.md), [design-spec](../skills/design-spec/SKILL.md), [go-systems-security](../skills/go-systems-security/SKILL.md), [milestone-signoff](../skills/milestone-signoff/SKILL.md), [react-vite-ts](../skills/react-vite-ts/SKILL.md), [retro](../skills/retro/SKILL.md)) |
 | `.local/mcp_config.json` | `.agents/mcp_config.json` | **This repo only** (workspace MCP wiring) |
 
-> **Zero Pollution**: External projects inherit all global rules, agents, skills, `SessionStart` discovery, and `settings.json` permissions from `~/.gemini/` without writing `AGENTS.md`, `GEMINI.md`, or `.agents/` into external repositories.
+> **Zero Pollution**: External projects inherit all global rules, agents, skills, `SessionStart` discovery, and `settings.json` permissions from `~/.gemini/` without writing AGY-only files (`GEMINI.md`, `.agents/`, `hooks.json`) into external repositories (while reading a repository's own vendor-neutral root `AGENTS.md` read-only when present).
 
 ---
 
@@ -36,11 +36,9 @@ Antigravity CLI v1.5.12+ separates customization discovery from machine runtime 
 
 - **Per-File Cap (`24,000` bytes)**: Every rule file is capped at `24,000` bytes on line boundaries.
 - **Aggregate Rules Budget (`20,000` tokens)**: Always-on rules share AGY's `defaultRulesBudget`. This repo keeps `AGENTS.md` (no YAML frontmatter) plus both global `.agents/rules/*.md` files combined strictly under **`4,000` tokens** in tests to preserve maximum context headroom.
-- **Custom Agent Frontmatter ([code-auditor.md](../.agents/agents/code-auditor.md))**:
-  - `subagent: true` and `mainAgent: true` so both `invoke_subagent` and `agy agents` / `agy --agent code-auditor` discover it.
-  - `model`: `pro` (valid aliases: `inherit`, `flash_lite`, `flash`, `pro`).
-  - `commandExecutionPolicy`: `sandbox` (valid AGY enum: `off | auto | sandbox | eager`).
-  - `tools`: `[read_file, run_command]` (omitting `write_file`/`edit_file`), supporting both **Code/Config Audit** and **Spec Review** modes.
+- **Custom Agent Frontmatter**:
+  - **[code-auditor.md](../.agents/agents/code-auditor.md)**: `subagent: true` and `mainAgent: true` so both `invoke_subagent` and `agy agents` / `agy --agent code-auditor` discover it (`model: pro`, `commandExecutionPolicy: sandbox`, `tools: [read_file, run_command]`, supporting **Code/Config Audit** and **Spec Review** modes).
+  - **Specialist Reviewers** ([upgrade-provenance-reviewer.md](../.agents/agents/upgrade-provenance-reviewer.md), [state-transition-reviewer.md](../.agents/agents/state-transition-reviewer.md), [delivery-boundary-reviewer.md](../.agents/agents/delivery-boundary-reviewer.md)): `subagent: true`, `mainAgent: false`, `model: inherit`, `commandExecutionPolicy: sandbox`, `tools: [read_file, run_command]`; invoked via `invoke_subagent` with full context to run isolated disposable-checkout fixtures without mutating candidate repo files.
 
 ---
 
@@ -57,14 +55,14 @@ Security relies on three complementary layers (`Deny > Ask > Allow` precedence):
 
 | Tier | Scope Enforced |
 |---|---|
-| **`allow`** | Read-only inspection (`ls`, `grep`, `rg`, `wc`, `stat`, `jq`), read-only Git (`status`, `diff`, `log`, `show`, `ls-files`, `branch` listing/current), test & read-only lint runners (`pytest`, `unittest`, `ruff check/format --check`, `mypy`, `bandit`, `bash -n`, `shellcheck`, `npm test`), and read-only IaC (`terraform validate`, `terraform fmt -check`, `helm lint`). Excludes `cat`, `find`, and `git branch -D`. |
-| **`ask`** | Mutating local/remote state: `git commit/push/checkout/switch/branch -d|-D`, package installs (`uv pip install`, `uv add`, `uv sync`, `uv lock`, `pip/pip3 install`, `npm install`), and `docker run/build`. |
+| **`allow`** | Read-only inspection (`ls`, `grep`, `rg`, `wc`, `stat`, `jq`), read-only Git (`status`, `diff`, `log`, `show`, `ls-files`, `branch` listing/current), test & read-only lint/build runners (`pytest`, `unittest`, `ruff check/format --check`, `mypy`, `bandit`, `bash -n`, `shellcheck`, `go vet`, `go test`, `go build`, `go list`, `go version`, `gofmt -l`, `staticcheck`, `govulncheck`, `make vet/test/test-go/test-web/test-privacy/test-browser/build`, `npm test`, `npm run typecheck/lint/build/test:browser`), and read-only IaC (`terraform validate`, `terraform fmt -check`, `helm lint`). Excludes `cat`, `find`, `make *`, `gofmt -w`, and `git branch -D`. |
+| **`ask`** | Mutating local/remote state: `git commit/push/checkout/switch/branch -d|-D`, package/module installs (`go get/install/mod tidy`, `uv pip install`, `uv add`, `uv sync`, `uv lock`, `pip/pip3 install`, `npm install/ci`), and `docker run/build`. |
 | **`deny`** | Destructive host ops (`sudo`, `rm -rf /`, `rm --no-preserve-root`, fork bomb, `dd`, `mkfs`, `shutdown`, `reboot`), destructive/protected Git (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`, exact `main`/`master` / `*:main` / `refs/heads/main` pushes, `+` force refspecs, `git clean -f`, `git reset --hard`), mutating Terraform (`apply/destroy/import/taint/untaint/force-unlock/state rm|mv|push|replace-provider`), mutating kubectl (`apply/create/delete/edit/patch/scale/exec/drain/cordon/uncordon/taint/run/cp/set/label/annotate/replace/expose/autoscale/debug/rollout restart|undo|pause|resume`), mutating Helm (`install/upgrade/delete/uninstall/rollback`), and mutating or secret-reading AWS CLI (`create-/delete-/update-/put-/modify-/terminate-/start-/stop-/run-/invoke/register-/deregister-/enable-/disable-/attach-/detach-/tag-/untag-*`, `s3 rm/rb/mb/cp/mv/sync`, `cloudformation deploy`, `secretsmanager get-secret-value`, `ssm get-parameter*`, `ecr get-login-password`). |
 
 > **`auto` + Sandbox vs. `--dangerously-skip-permissions`**: Plain `agy` (`auto` + OS sandbox) eliminates prompts on safe commands (`ls`, `rg`, `pytest`, workspace edits) while keeping `permissions.ask` gates intact. Under `--dangerously-skip-permissions`, `permissions.deny` rules and the system denylist still block forbidden commands, but `allow`/`ask` gates and non-workspace file prompts are bypassed.
 
 3. **Global `SessionStart` Hook ([global-hooks.json](../hooks/global-hooks.json))**:
-   - Uses protojson camelCase (`injectSteps`) via [session_start.sh](../hooks/scripts/session_start.sh) to confirm the active workspace/model, list detected `docs/context/Conventions.md` or optional `.kiro/steering/*.md` paths read-only, and append a compact single-line symbol map from `hooks/scripts/repo_map.py` (disable via `AGY_REPO_MAP=0`, tune budget via `AGY_REPO_MAP_CHARS`)—with zero per-tool hook latency or unrequested `PreToolUse` auto-allows.
+   - Uses protojson camelCase (`injectSteps`) via [session_start.sh](../hooks/scripts/session_start.sh) to confirm the active workspace/model and emit fixed convention-presence labels (`AGENTS.md`, `docs/context/Conventions.md`, `.kiro/steering/*.md`) read-only without injecting raw filenames or repository symbols—with zero per-tool hook latency or unrequested `PreToolUse` auto-allows. (`hooks/scripts/repo_map.py` is available as an optional standalone CLI helper; disable via `AGY_REPO_MAP=0`, tune budget via `AGY_REPO_MAP_CHARS`.)
 
 ---
 
@@ -79,8 +77,8 @@ Reads AGY's stdin JSON (`model`, `cwd`, `vcs.branch`, `context_window.used_perce
 Executed via `./tests/run_tests.sh`:
 
 - **Schema & Config Integrity**: Validates `settings.json`, `mcp_config.json` (zero `/sse`, no hardcoded user paths), and `global-hooks.json` (`SessionStart` only, executable scripts, retired workspace hooks absent).
-- **Live `agy` CLI Validation**: Runs `agy plugin validate --strict` against an isolated temp bundle and verifies `agy agents` discovers `code-auditor` inside an isolated temp `HOME`.
-- **Live Hook, Repo Map & Statusline Execution**: Feeds normal, empty, and malformed JSON payloads plus temp steering dirs and Git repos to `session_start.sh`, `repo_map.py`, and `statusline.sh` (verifying `$HOME` boundary handling, omitted `git:` outside repos, `cache`/`quota` telemetry thresholds, and `AGY_REPO_MAP` guards).
+- **Live `agy` CLI Validation**: Runs `agy plugin validate --strict` against an isolated temp bundle (all 4 agents, 2 rules, and 6 skills) and verifies `agy agents` discovers `code-auditor` (while `mainAgent: false` specialist reviewers stay subagent-only) inside an isolated temp `HOME`.
+- **Live Hook, Repo Map & Statusline Execution**: Feeds normal, empty, and malformed JSON payloads plus temp steering dirs and Git repos to `session_start.sh`, `repo_map.py`, and `statusline.sh` (verifying fixed convention-presence labels without raw filename/symbol injection, `$HOME` boundary handling, omitted `git:` outside repos, `cache`/`quota` telemetry thresholds, and `AGY_REPO_MAP` guards).
 - **Offline Usage & Cache Analyzer**: Tests `skills/retro/scripts/analyze_usage.py` across synthetic multi-model JSONL transcripts (Turn-0 baseline tax, per-model cache hit %, all 5 waste detectors, `--strict-privacy` masking, and `markdown`/`json`/`csv` outputs).
 - **Rules, Links & Privacy Hygiene**: Enforces `24,000`-byte per-file caps, `< 4,000`-token combined always-on rules, zero frontmatter in `AGENTS.md`, balanced code fences, valid relative Markdown links across all tracked docs (`docs/**/*.md`), rules, skills, and agents, and zero leaked secrets or private identifiers.
 - **Installer & Zero-Pollution**: Runs `setup.sh` syntax, `--help`, `--dry-run`, `--validate`, isolated temp-`HOME` install/idempotency/space-path/backup tests, and verifies zero AGY files exist inside `$KIRO_CONFIG_ROOT`.

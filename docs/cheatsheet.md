@@ -32,6 +32,10 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | Tool / Command | When to Use | What It Does |
 |---|---|---|
 | `code-auditor` | Before finishing `>= 3`-file or risky changes | Read-only `pro` agent (`sandbox`) for diff audits, linters, tests & Spec Review. |
+| `upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer` | Persisted-data/upgrade, lock/limit/async, or boundary changes | Subagent-only (`mainAgent: false`, `inherit`, `sandbox`) specialist reviewers running isolated temp-dir fixtures. |
+| `milestone-signoff` (`/milestone-signoff`) | Before review handoffs or release signoff | Pins candidate SHA/diff, runs repo baseline + independent checks, records `[runtime]`/`[code inspection]` table & handoff prompt. |
+| `go-systems-security` | Go systems, CLI, `net/http`, FS/Git confinement | Enforces `openat`/`statfs` FD-bound checks, locking, offline Git bounds & loopback HTTP isolation. |
+| `react-vite-ts` | React 19 + TypeScript + Vite SPA work | Enforces untrusted Markdown/diff safety, runtime API guards, devtool UX, a11y & compiled-bundle Playwright checks. |
 | `design-spec` skill | Authoring a saved design spec / RFC | Enforces a no-code gate, 3-assumption stress test, spec skeleton & `code-auditor` check. |
 | `commit` skill | When explicitly ready to commit | Matches repo commit conventions first, scans secrets/attribution, runs gates & writes commit bodies. |
 | `/learn` | Right after a single correction | Interactive AGY command creating a propose-only rule/skill diff (`learning_proposal.md`). |
@@ -52,9 +56,16 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 
 ---
 
-## 4. Common Verification Loops (Python, Bash, IaC)
+## 4. Common Verification Loops (Go, TypeScript/Vite, Python, Bash, IaC)
 
 ```bash
+# Go checks (pass GOCACHE=/tmp/go-build if sandbox blocks ~/.cache/go-build)
+gofmt -l . && go vet ./... && go test -race ./...
+staticcheck ./... && govulncheck ./...
+
+# TypeScript / Vite / compiled-bundle browser checks
+npm run typecheck && npm run lint && make test-browser
+
 # Python checks (prefer uv run or .venv/bin/*)
 uv run pytest tests/ -q
 .venv/bin/pytest tests/ -v --cov --cov-report=term
@@ -76,6 +87,7 @@ kubectl get pods
 
 ```bash
 ./setup.sh --work-dir ~/work/my-project   # Register AGY_PRIMARY_WORKSPACE & refresh ~/.gemini/ links
+./setup.sh --plugins                      # Install/update optional third-party plugins in ~/.gemini/config/plugins/
 ./setup.sh --validate                     # Validate JSON, command(...) permissions, scripts & bash -n
 ./setup.sh --dry-run                      # Preview setup without modifying disk
 ./setup.sh --no-backup --force            # Replace existing non-symlink target files without .bak copies

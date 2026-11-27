@@ -26,19 +26,19 @@ MODEL_NAME="${MODEL_NAME:-Orchestrator (Neon)}"
 EXT_LIST=""
 if [ -n "${WORKSPACE_PATH}" ] && [ -d "${WORKSPACE_PATH}" ]; then
   EXT_CONVS=()
+  if [ -f "${WORKSPACE_PATH}/AGENTS.md" ]; then
+    EXT_CONVS+=("AGENTS.md")
+  fi
   if [ -f "${WORKSPACE_PATH}/docs/context/Conventions.md" ]; then
     EXT_CONVS+=("docs/context/Conventions.md")
   fi
   if [ -d "${WORKSPACE_PATH}/.kiro/steering" ]; then
-    while IFS= read -r steering_name; do
-      [ -n "${steering_name}" ] && EXT_CONVS+=(".kiro/steering/${steering_name}")
-    done < <(
-      for f in "${WORKSPACE_PATH}/.kiro/steering/"*.md; do
-        if [ -f "${f}" ]; then
-          printf '%s\n' "${f##*/}"
-        fi
-      done | LC_ALL=C sort || true
-    )
+    for f in "${WORKSPACE_PATH}/.kiro/steering/"*.md; do
+      if [ -f "${f}" ]; then
+        EXT_CONVS+=(".kiro/steering/*.md")
+        break
+      fi
+    done
   fi
   if [ "${#EXT_CONVS[@]}" -gt 0 ]; then
     for item in "${EXT_CONVS[@]}"; do
@@ -50,18 +50,7 @@ fi
 LOCATION="${WORKSPACE_PATH:+ in ${WORKSPACE_PATH}}"
 SYS_MSG="Environment validated: Antigravity CLI active${LOCATION} (model: ${MODEL_NAME}). Orchestrator-first & safety guardrails loaded."
 if [ -n "${EXT_LIST}" ]; then
-  SYS_MSG="${SYS_MSG} External conventions detected (read read-only before planning/editing): ${EXT_LIST}."
-fi
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ "${AGY_REPO_MAP:-1}" != "0" ] && [ -n "${WORKSPACE_PATH}" ] && [ -d "${WORKSPACE_PATH}" ] && command -v python3 &>/dev/null && [ -f "${SCRIPT_DIR}/repo_map.py" ]; then
-  RAW_MAP=$(python3 "${SCRIPT_DIR}/repo_map.py" "${WORKSPACE_PATH}" 2>/dev/null || true)
-  REPO_MAP=$(printf '%s' "${RAW_MAP}" | tr '\r\n' '  ' | tr -s ' ')
-  REPO_MAP="${REPO_MAP#"${REPO_MAP%%[![:space:]]*}"}"
-  REPO_MAP="${REPO_MAP%"${REPO_MAP##*[![:space:]]}"}"
-  if [ -n "${REPO_MAP}" ]; then
-    SYS_MSG="${SYS_MSG} ${REPO_MAP}"
-  fi
+  SYS_MSG="${SYS_MSG} Repo conventions detected (read read-only before planning/editing): ${EXT_LIST}."
 fi
 
 # Emit injectSteps in protojson camelCase safely via jq

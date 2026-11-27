@@ -21,6 +21,9 @@ An **Orchestrator-first**, path-agnostic configuration harness for [Google Antig
 # 1. Register your primary workspace and link ~/.gemini/ configs idempotently
 ./setup.sh --work-dir ~/work/my-project
 
+# (Optional) Also install or update third-party plugins (ponytail, ui-ux-pro-max) into ~/.gemini/config/plugins/
+./setup.sh --plugins
+
 # 2. Validate JSON syntax, command(...) permission patterns, and script integrity
 ./setup.sh --validate
 
@@ -36,9 +39,9 @@ Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` 
 ## Daily Workflow in External Repositories
 
 1. **Launch plain `agy`** inside any repository: defaults to **`Orchestrator (Neon)`**, **`agentMode: auto`**, and **`enableTerminalSandbox: true`**, so safe in-sandbox reads and tests run automatically without `--dangerously-skip-permissions` while `ask` gates still guard commits, pushes, and package installs (see [Architecture & Safety](docs/architecture-and-safety.md)).
-2. **Read-only convention discovery & repo map**: Global `SessionStart` (`hooks/global-hooks.json`) surfaces local `docs/context/Conventions.md` and optional `.kiro/steering/*.md` paths alongside a compact public symbol map (`AGY_REPO_MAP=0` disables) without writing AGY files into external repos.
+2. **Read-only convention discovery**: Global `SessionStart` (`hooks/global-hooks.json`) emits fixed presence labels (`AGENTS.md`, `docs/context/Conventions.md`, `.kiro/steering/*.md`) without injecting raw filenames or writing AGY files into external repos (`hooks/scripts/repo_map.py` remains an optional standalone CLI helper; `AGY_REPO_MAP=0` disables).
 3. **Flip planner or spec first**: Use `/model` to switch Planner between **`Neon`** and **`Argon`** (see [Orchestration & Models](docs/orchestration-and-models.md)), `/grill-me` for quick alignment interviews, or the [design-spec](skills/design-spec/SKILL.md) skill for saved specs.
-4. **Review & improve**: Run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work; use `/learn` or the propose-only [retro](skills/retro/SKILL.md) skill (backed by `skills/retro/scripts/analyze_usage.py`) after friction.
+4. **Review & improve**: Apply domain skills (`go-systems-security`, `react-vite-ts`) when working in Go/React repos, run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work, delegate risk-specific checks to specialist reviewers (`upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer`), run `/milestone-signoff` (`skills/milestone-signoff/SKILL.md`) for pinned handoffs, and use `/learn` or [retro](skills/retro/SKILL.md) (`skills/retro/scripts/analyze_usage.py`) after friction.
 5. **Commit safely**: Run the [commit](skills/commit/SKILL.md) skill (matches repo commit conventions, guards `main`/`master`, scans secrets/attribution, enforces verification gates, and never auto-pushes).
 
 ---
@@ -48,7 +51,11 @@ Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` 
 ```text
 antigravity-config/
 ├── .agents/
-│   ├── agents/code-auditor.md           # Independent read-only pro reviewer & spec auditor
+│   ├── agents/
+│   │   ├── code-auditor.md              # Independent read-only pro reviewer & spec auditor
+│   │   ├── delivery-boundary-reviewer.md # CLI/HTTP/browser/file/export byte & side-effect reviewer
+│   │   ├── state-transition-reviewer.md # Lock/auth/revision/limit/async interleaving reviewer
+│   │   └── upgrade-provenance-reviewer.md # Earlier-writer/new-reader persisted-state reviewer
 │   ├── rules/
 │   │   ├── engineering-standards.md     # Global engineering quality bar & convention discovery
 │   │   └── security-sandbox.md          # Global secrets, zero-pollution & read-only cloud guardrails
@@ -62,13 +69,16 @@ antigravity-config/
 ├── hooks/
 │   ├── global-hooks.json                # Global SessionStart hook (zero-copy convention discovery)
 │   └── scripts/
-│       ├── repo_map.py                  # Compact public symbol map for SessionStart (AGY_REPO_MAP=0 disables)
-│       └── session_start.sh             # Emits startup status, detected convention paths & repo map
+│       ├── repo_map.py                  # Optional standalone public symbol map CLI (AGY_REPO_MAP=0 disables)
+│       └── session_start.sh             # Emits startup status and fixed convention-presence labels
 ├── mcp/mcp_config.json                  # Path-agnostic filesystem MCP server template
 ├── settings/settings.json               # Orchestrator (Neon), auto mode, sandbox, Deny > Ask > Allow
 ├── skills/
 │   ├── commit/SKILL.md                  # Repo-convention-first commit, secret/test gate & body rules
 │   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec verification
+│   ├── go-systems-security/SKILL.md     # Go 1.24+ FD/TOCTOU, offline Git & loopback HTTP security
+│   ├── milestone-signoff/SKILL.md       # Candidate-pinned baseline + invariant signoff & handoff
+│   ├── react-vite-ts/SKILL.md           # React/Vite/TS untrusted UI, runtime API guards & a11y
 │   └── retro/
 │       ├── SKILL.md                     # Propose-only transcript & harness audit skill
 │       └── scripts/analyze_usage.py     # Offline transcript, cache-hit & waste-detector analyzer

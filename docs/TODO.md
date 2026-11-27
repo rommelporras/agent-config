@@ -20,5 +20,6 @@ Active continuation notes and backlog for this repository (active-only: delete f
 
 ## Backlog
 
+- Consolidate AGY + Codex harnesses into a unified multi-tool config repository when shared skills/rules (e.g., Go skill updates across both tools) need synchronized changes.
 - Evaluate additional Planner/Executor steering rules in [engineering-standards.md](../.agents/rules/engineering-standards.md) based on patterns surfaced during the `kiro-config` audit.
 - Run the [retro](../skills/retro/SKILL.md) skill after the `kiro-config` session to capture any new `allow`/`ask`/`deny` or skill tuning items.

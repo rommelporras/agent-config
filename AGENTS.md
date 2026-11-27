@@ -4,7 +4,7 @@ Repo-local steering rules for this Antigravity CLI configuration repository.
 
 ## 1. Repository Purpose & Isolation
 - Standalone, open-source Antigravity CLI (`agy` v1.5.12+) configuration harness configured **Orchestrator-first** (`Orchestrator (Neon)` default; `Orchestrator (Argon)` for deep audits/refactors).
-- **Zero Pollution**: Never copy or generate AGY config files (`AGENTS.md`, `GEMINI.md`, `.agents/`, `hooks.json`, `mcp_config.json`, `settings.json`) inside external repositories or `$KIRO_CONFIG_ROOT`.
+- **Zero Pollution**: Never copy this repository's global AGY steering or config files (`GEMINI.md`, `.agents/`, `hooks.json`, `mcp_config.json`, `settings.json`) into external repositories or `$KIRO_CONFIG_ROOT`; read a repository's own vendor-neutral root `AGENTS.md` read-only when present.
 - **Public-Repo Privacy**: Never embed personal usernames, local hostnames, AWS account IDs, internal domains, or corporate project identifiers in tracked files.
 
 ## 2. Configuration Layout & Budgets

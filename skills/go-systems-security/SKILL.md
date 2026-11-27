@@ -1,0 +1,37 @@
+---
+name: go-systems-security
+description: >-
+  Implements, reviews, and hardens Go 1.24+ systems, CLI, net/http, and
+  security-critical code. Use for filesystem confinement, cross-process file
+  locking, bounded subprocess/Git execution, and loopback HTTP isolation.
+---
+
+# Go Systems & Security
+
+Follow Effective Go and the Google Go Style Guide with a standard-library-first modular monolith approach. Avoid premature interfaces, repository/factory boilerplate, or dependency injection frameworks.
+
+## Core Conventions
+
+- **Errors & Context**: Return explicit errors; wrap with `%w` where callers inspect causes; propagate `context.Context` for cancellable I/O and subprocesses.
+- **Logging & Dependencies**: Use `log/slog` without logging raw secrets, request bodies, or sensitive file contents; justify every new `go.mod` dependency.
+- **Testing**: Write table-driven subtests, `httptest` server/middleware tests, `t.TempDir()` fixtures, and fuzz tests (`go test -fuzz`) for parsers and path/header canonicalizers.
+
+## References (Load Only When Relevant)
+
+- Filesystem confinement, `openat`/`statfs`, cross-process locking, and atomic restore: [linux-fs-toctou.md](./references/linux-fs-toctou.md)
+- Offline allowlisted Git/subprocess execution and byte/time bounds: [subprocess-git.md](./references/subprocess-git.md)
+- Loopback HTTP authority, browser isolation, CSP, and server limits: [http-loopback-security.md](./references/http-loopback-security.md)
+
+## Verification Gates
+
+Run before reporting completion with a scrubbed hermetic environment (`HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build` when OS sandboxing or clean CI parity applies). Keep analyzer versions aligned with the Go toolchain (e.g., Go `1.27+` requires `staticcheck >= v0.8.2` and `govulncheck >= v1.10.0`; `govulncheck@v1.1.4` panics on Go 1.27 AST):
+
+```bash
+gofmt -l .
+go vet ./...
+GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}" HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build go test -race -count=1 ./...
+# When installed:
+staticcheck ./...
+govulncheck ./...
+govulncheck -mode=binary ./bin/<app>
+```
