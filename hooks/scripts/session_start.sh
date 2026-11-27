@@ -6,22 +6,19 @@ PAYLOAD=$(cat 2>/dev/null || true)
 [ -n "${PAYLOAD}" ] || PAYLOAD='{}'
 
 if ! command -v jq &>/dev/null; then
-  printf '{"injectSteps":[{"systemMessage":{"systemMessage":"Environment validated: Antigravity CLI active (model: Orchestrator (Neon)). Orchestrator-first & safety guardrails loaded."}}]}\n'
+  printf '{"injectSteps":[{"systemMessage":{"systemMessage":"Environment validated: Antigravity CLI active. Orchestrator-first & safety guardrails loaded."}}]}\n'
   exit 0
 fi
 
 WORKSPACE_PATH=""
-MODEL_NAME="Orchestrator (Neon)"
 if JQ_OUT=$(printf '%s\n' "${PAYLOAD}" | jq -r '
-  (if (.workspacePaths | type) == "array" and (.workspacePaths | length) > 0 and (.workspacePaths[0] | type) == "string" then .workspacePaths[0] elif (.cwd | type) == "string" then .cwd else "" end | gsub("[\r\n]"; "")),
-  (if (.modelName | type) == "string" and .modelName != "" then .modelName else "Orchestrator (Neon)" end | gsub("[\r\n]"; ""))
+  if (.workspacePaths | type) == "array" and (.workspacePaths | length) > 0 and (.workspacePaths[0] | type) == "string" then .workspacePaths[0]
+  elif (.cwd | type) == "string" then .cwd
+  else ""
+  end | gsub("[\r\n]"; "")
 ' 2>/dev/null); then
-  {
-    IFS= read -r WORKSPACE_PATH || true
-    IFS= read -r MODEL_NAME || true
-  } <<< "${JQ_OUT}"
+  IFS= read -r WORKSPACE_PATH <<< "${JQ_OUT}" || true
 fi
-MODEL_NAME="${MODEL_NAME:-Orchestrator (Neon)}"
 
 EXT_LIST=""
 if [ -n "${WORKSPACE_PATH}" ] && [ -d "${WORKSPACE_PATH}" ]; then
@@ -47,8 +44,7 @@ if [ -n "${WORKSPACE_PATH}" ] && [ -d "${WORKSPACE_PATH}" ]; then
   fi
 fi
 
-LOCATION="${WORKSPACE_PATH:+ in ${WORKSPACE_PATH}}"
-SYS_MSG="Environment validated: Antigravity CLI active${LOCATION} (model: ${MODEL_NAME}). Orchestrator-first & safety guardrails loaded."
+SYS_MSG="Environment validated: Antigravity CLI active. Orchestrator-first & safety guardrails loaded."
 if [ -n "${EXT_LIST}" ]; then
   SYS_MSG="${SYS_MSG} Repo conventions detected (read read-only before planning/editing): ${EXT_LIST}."
 fi

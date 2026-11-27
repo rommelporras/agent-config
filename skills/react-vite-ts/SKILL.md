@@ -23,13 +23,14 @@ Follow the Official Rules of React, Google TypeScript conventions, and `typescri
 
 ## Verification Gates
 
-Run frontend checks plus hermetic real-browser verification against the **compiled embedded binary** (never Vite dev proxies):
+Run the project's configured frontend scripts from `package.json` plus hermetic real-browser verification against the **compiled embedded binary** (never Vite dev proxies):
 
 ```bash
 npm run typecheck
-npm run lint
 npm run build
+# Optional, when defined in package.json:
+npm run lint
 PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
   HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-  make test-browser  # or npm run test:browser
+  make test-browser  # or the project's configured browser test script (e.g., npm run test:browser)
 ```

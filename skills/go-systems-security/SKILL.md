@@ -24,14 +24,14 @@ Follow Effective Go and the Google Go Style Guide with a standard-library-first 
 
 ## Verification Gates
 
-Run before reporting completion with a scrubbed hermetic environment (`HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build` when OS sandboxing or clean CI parity applies). Keep analyzer versions aligned with the Go toolchain (e.g., Go `1.27+` requires `staticcheck >= v0.8.2` and `govulncheck >= v1.10.0`; `govulncheck@v1.1.4` panics on Go 1.27 AST):
+Run before reporting completion with a scrubbed hermetic environment (`HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache` when OS sandboxing or clean CI parity applies; `staticcheck` and `govulncheck` require writable `GOCACHE` and `XDG_CACHE_HOME`). Keep analyzer versions aligned with the Go toolchain (e.g., Go `1.27+` requires `staticcheck >= v0.8.2` and `govulncheck >= v1.10.0`; `govulncheck@v1.1.4` panics on Go 1.27 AST):
 
 ```bash
 gofmt -l .
 go vet ./...
 GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}" HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build go test -race -count=1 ./...
-# When installed:
-staticcheck ./...
-govulncheck ./...
-govulncheck -mode=binary ./bin/<app>
+# When installed (provide writable GOCACHE and XDG_CACHE_HOME under HOME=/nonexistent):
+GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}" HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache staticcheck ./...
+GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}" HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache govulncheck ./...
+HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache govulncheck -mode=binary ./bin/<app>
 ```
