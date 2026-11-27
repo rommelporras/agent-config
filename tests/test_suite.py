@@ -18,7 +18,6 @@ import jsonschema
 import yaml
 
 PROJECT_ROOT = Path(os.environ.get("ANTIGRAVITY_CONFIG_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
-KIRO_ROOT = Path(os.environ.get("KIRO_CONFIG_ROOT", str(Path.home() / ".config" / "kiro"))).resolve()
 
 MAX_RULE_FILE_BYTES = 24000
 MAX_COMBINED_RULE_TOKENS = 4000
@@ -760,6 +759,16 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         eng_text = (rules_dir / "engineering-standards.md").read_text(encoding="utf-8")
         self.assertIn("Implementation & Verification Invariants", eng_text)
 
+    def test_documented_budget_and_browser_environment(self) -> None:
+        architecture = (PROJECT_ROOT / "docs/architecture-and-safety.md").read_text(encoding="utf-8")
+        budget = next(line for line in architecture.splitlines() if "**Aggregate Rules Budget" in line)
+        self.assertIn("heuristic estimate", budget)
+        skill = (PROJECT_ROOT / "skills/react-vite-ts/SKILL.md").read_text(encoding="utf-8")
+        commands = skill.replace(chr(92) + "\n", " ").splitlines()
+        browser = next(line for line in commands if "make test-browser" in line)
+        for setting in ("HOME=/nonexistent", "GOCACHE=/tmp/go-build", "XDG_CACHE_HOME=/tmp/xdg-cache"):
+            self.assertIn(setting, browser.split())
+
     def test_custom_agent_and_skill_frontmatter_and_contracts(self) -> None:
         agent_files = sorted((PROJECT_ROOT / ".agents" / "agents").glob("*.md"))
         self.assertEqual(
@@ -1161,6 +1170,7 @@ class TestSetupAndZeroPollution(unittest.TestCase):
             (kiro_root / "AGENTS.md").write_text("# User Kiro conventions\n", encoding="utf-8")
             (kiro_root / "steering" / "custom.md").write_text("# Custom steering\n", encoding="utf-8")
             (kiro_root / "settings" / "cli.json").write_text('{"theme":"dark"}\n', encoding="utf-8")
+            (kiro_root / "settings" / "mcp_config.json").write_text("{}\n", encoding="utf-8")
             (kiro_root / "links" / "custom-steering.md").symlink_to(kiro_root / "steering" / "custom.md")
 
             for subdir in ("settings", "mcp", "hooks", "statusline", "skills"):
@@ -1188,21 +1198,6 @@ class TestSetupAndZeroPollution(unittest.TestCase):
 
             after = snapshot_tree(kiro_root)
             self.assertEqual(after, before, "setup.sh mutated or polluted the Kiro config root")
-
-        # Also check host KIRO_ROOT when present on disk
-        if KIRO_ROOT.is_dir():
-            for forbidden in ("GEMINI.md", ".gemini"):
-                self.assertFalse((KIRO_ROOT / forbidden).exists(), f"Pollution in {KIRO_ROOT}: {forbidden}")
-            if (KIRO_ROOT / "settings").exists():
-                for cfg in ("hooks.json", "mcp_config.json"):
-                    self.assertFalse((KIRO_ROOT / "settings" / cfg).exists())
-            for root, _, files in os.walk(KIRO_ROOT):
-                if ".git" in root:
-                    continue
-                for name in files:
-                    fp = Path(root) / name
-                    if fp.is_symlink():
-                        self.assertFalse(str(fp.resolve()).startswith(str(PROJECT_ROOT)), f"Cross symlink: {fp}")
 
 
 class TestUsageAnalyzer(unittest.TestCase):

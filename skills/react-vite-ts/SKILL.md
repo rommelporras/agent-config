@@ -32,5 +32,6 @@ npm run build
 npm run lint
 PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
   HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+  GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache \
   make test-browser  # or the project's configured browser test script (e.g., npm run test:browser)
 ```
