@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "/path/to/npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.4.1",
+        "/path/to/agent-config"
+      ],
+      "env": {
+        "NODE_ENV": "production"
+      }
+    }
+  }
+}

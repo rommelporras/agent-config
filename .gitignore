@@ -16,9 +16,15 @@ logs/
 .env.*
 .env.local
 !.env.example
+antigravity/.env
+antigravity/.env.*
+antigravity/.env.local
+!antigravity/.env.example
 .local/
-.agents/hooks.json
-.agents/mcp_config.json
+antigravity/.local/
+antigravity/.agents/hooks.json
+antigravity/.agents/mcp_config.json
+antigravity/.agents/rules/shared-standards.md
 *.pem
 *.key
 

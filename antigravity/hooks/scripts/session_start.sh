@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PAYLOAD=$(cat 2>/dev/null || true)
+[ -n "${PAYLOAD}" ] || PAYLOAD='{}'
+
+if ! command -v jq &>/dev/null; then
+  printf '{"injectSteps":[{"systemMessage":{"systemMessage":"Environment validated: Antigravity CLI active. Orchestrator-first & safety guardrails loaded."}}]}\n'
+  exit 0
+fi
+
+WORKSPACE_PATH=""
+if JQ_OUT=$(printf '%s\n' "${PAYLOAD}" | jq -r '
+  if (.workspacePaths | type) == "array" and (.workspacePaths | length) > 0 and (.workspacePaths[0] | type) == "string" then .workspacePaths[0]
+  elif (.cwd | type) == "string" then .cwd
+  else ""
+  end | gsub("[\r\n]"; "")
+' 2>/dev/null); then
+  IFS= read -r WORKSPACE_PATH <<< "${JQ_OUT}" || true
+fi
+
+EXT_LIST=""
+if [ -n "${WORKSPACE_PATH}" ] && [ -d "${WORKSPACE_PATH}" ]; then
+  EXT_CONVS=()
+  if [ -f "${WORKSPACE_PATH}/AGENTS.md" ]; then
+    EXT_CONVS+=("AGENTS.md")
+  fi
+  if [ -f "${WORKSPACE_PATH}/docs/context/Conventions.md" ]; then
+    EXT_CONVS+=("docs/context/Conventions.md")
+  fi
+  if [ -d "${WORKSPACE_PATH}/.kiro/steering" ]; then
+    for f in "${WORKSPACE_PATH}/.kiro/steering/"*.md; do
+      if [ -f "${f}" ]; then
+        EXT_CONVS+=(".kiro/steering/*.md")
+        break
+      fi
+    done
+  fi
+  if [ "${#EXT_CONVS[@]}" -gt 0 ]; then
+    for item in "${EXT_CONVS[@]}"; do
+      EXT_LIST="${EXT_LIST:+${EXT_LIST}, }${item}"
+    done
+  fi
+fi
+
+SYS_MSG="Environment validated: Antigravity CLI active. Orchestrator-first & safety guardrails loaded."
+if [ -n "${EXT_LIST}" ]; then
+  SYS_MSG="${SYS_MSG} Repo conventions detected (read read-only before planning/editing): ${EXT_LIST}."
+fi
+
+# Antigravity hooks require protojson camelCase.
+jq -n --arg msg "${SYS_MSG}" '{
+  injectSteps: [
+    {
+      systemMessage: {
+        systemMessage: $msg
+      }
+    }
+  ]
+}'
