@@ -1,6 +1,8 @@
 # agent-config
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/rommelporras/agent-config)](https://github.com/rommelporras/agent-config/releases)
+[![Changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-blue)](CHANGELOG.md)
 
 Unified global configuration for **Google Antigravity** (CLI & Desktop) and **OpenAI Codex** (CLI & Desktop) — one repo, every project protected.
 
@@ -64,7 +66,7 @@ Live wiring in $HOME (managed by ./setup.sh):
 
 ### 2. Clone, Preview & Install
 ```bash
-git clone <your-repo-url> ~/personal/agent-config
+git clone git@github.com:rommelporras/agent-config.git ~/personal/agent-config
 cd ~/personal/agent-config
 
 # Optional: generate gitignored antigravity/.local/{settings.json,global-hooks.json,mcp_config.json}
