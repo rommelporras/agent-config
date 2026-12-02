@@ -8,7 +8,8 @@
         "/path/to/agent-config"
       ],
       "env": {
-        "NODE_ENV": "production"
+        "NODE_ENV": "production",
+        "PATH": "/path/to/node/bin:/usr/local/bin:/usr/bin:/bin"
       }
     }
   }

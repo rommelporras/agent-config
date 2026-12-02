@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 
@@ -93,6 +94,50 @@ class TestCodexConfigOwnership(InstallerFixture):
         output = self.assert_success("--rollback", old_backup)
         self.assertEqual(self.config.read_text(), newer)
         self.assertIn(str(original), output)
+
+    def test_codex_agents_toml_schema_and_wiring(self):
+        agents_dir = REPO_ROOT / "codex/agents"
+        toml_files = sorted(agents_dir.glob("*.toml"))
+        self.assertEqual(
+            [p.name for p in toml_files],
+            ["explorer.toml", "quick-worker.toml", "reviewer.toml"],
+        )
+        for path in toml_files:
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data.get("name"), path.stem)
+            self.assertIsInstance(data.get("description"), str)
+            self.assertTrue(data["description"].strip())
+            self.assertIsInstance(data.get("developer_instructions"), str)
+            self.assertTrue(data["developer_instructions"].strip())
+            self.assertIn(data.get("sandbox_mode"), ("read-only", "workspace-write"))
+            self.assertIsInstance(data.get("model"), str)
+            self.assertTrue(data["model"].strip())
+            self.assertIsInstance(data.get("model_reasoning_effort"), str)
+            self.assertTrue(data["model_reasoning_effort"].strip())
+
+        target_agents = self.home / ".codex/agents"
+        target_agents.mkdir(parents=True)
+        (target_agents / "reviewer.toml").symlink_to(self.checkout / "codex/agents/reviewer.toml")
+        custom = target_agents / "custom-local.toml"
+        custom.write_text('name = "custom-local"\ndescription = "keep"\ndeveloper_instructions = "keep"\n')
+
+        self.assert_success()
+        for name in ("explorer.toml", "quick-worker.toml", "reviewer.toml"):
+            installed = target_agents / name
+            self.assertTrue(installed.is_file())
+            self.assertFalse(installed.is_symlink())
+            self.assertEqual(
+                installed.read_bytes(),
+                (self.checkout / "codex/agents" / name).read_bytes(),
+            )
+        self.assertTrue(custom.is_file())
+        self.assertIn("Already converged", self.assert_success())
+
+        self.assert_success("--rollback", self.get_backup())
+        self.assertTrue((target_agents / "reviewer.toml").is_symlink())
+        for name in ("explorer.toml", "quick-worker.toml"):
+            self.assertFalse((target_agents / name).exists())
+        self.assertTrue(custom.is_file())
 
 
 if __name__ == "__main__":

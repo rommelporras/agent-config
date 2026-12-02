@@ -8,17 +8,7 @@ Active continuation notes and backlog for this repository (active-only: delete f
 
 ---
 
-## Next Up / Session Handoff
-
-1. **Audit external `kiro-config` workspace with `Orchestrator (Argon)`**
-   - `cd` into your external `kiro-config` repo (already trusted under your registered parent workspace), start `agy`, switch `/model` (`Tab`) to `Orchestrator (Argon)`, and run:
-   ```text
-   /grill-me Audit this kiro-config folder across docs, steering rules, prompts, skills, agents, hooks, scripts, and git log, then grill me with specific findings before making edits: (1) Docs & steering rules: check against actual code/scripts for stale info, contradictions, overlap, and AI bloat—keep them concise and high-signal; (2) Scripts & hooks: flag dead/redundant hooks, brittle bash/python logic, edge cases, and simplification opportunities; (3) Prompts, skills & agents: find weak triggers, vague thresholds, and missing guardrails; (4) Git & commit workflow: check recent git log consistency and commit rules. Inspect read-only first, cite concrete file:line evidence, and question me one decision at a time. (Note: this kiro-config repo is the active target workspace—when we later edit, modify Kiro files here normally without creating AGY files like AGENTS.md, GEMINI.md, or .agents/.)
-   ```
-
----
-
 ## Backlog
 
-- Evaluate additional Planner/Executor steering rules in [antigravity-workflow.md](../.agents/rules/antigravity-workflow.md) and [shared/AGENTS.md](../../shared/AGENTS.md) based on patterns surfaced during the `kiro-config` audit.
-- Run the [retro](../skills/retro/SKILL.md) skill after the `kiro-config` session to capture any new `allow`/`ask`/`deny` or skill tuning items.
+- Evaluate additional Planner/Executor steering rules in [antigravity-workflow.md](../.agents/rules/antigravity-workflow.md) and [shared/AGENTS.md](../../shared/AGENTS.md) as needed.
+- Run the [retro](../skills/retro/SKILL.md) skill periodically to capture new `allow`/`ask`/`deny` or skill tuning items.

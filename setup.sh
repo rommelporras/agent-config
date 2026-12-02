@@ -110,6 +110,7 @@ SHARED_AGENTS="${REPO_ROOT}/shared/AGENTS.md"
 GENERATED_SHARED_RULE="${REPO_ROOT}/antigravity/.agents/rules/shared-standards.md"
 WORKFLOW_RULE="${REPO_ROOT}/antigravity/.agents/rules/antigravity-workflow.md"
 AGY_SKILLS_PARENT="${HOME}/.gemini/config/skills"
+CODEX_AGENTS_PARENT="${HOME}/.codex/agents"
 
 SYMLINK_PAIRS=(
   "${REPO_ROOT}/antigravity/.agents/agents|${HOME}/.gemini/config/agents"
@@ -133,6 +134,13 @@ SYMLINK_PAIRS=(
   "${REPO_ROOT}/shared/skills/go-systems-security|${HOME}/.agents/skills/go-systems-security"
 )
 
+# Codex >= 0.149 rejects symlinked role files in ~/.codex/agents/.
+COPY_PAIRS=(
+  "${REPO_ROOT}/codex/agents/reviewer.toml|${CODEX_AGENTS_PARENT}/reviewer.toml"
+  "${REPO_ROOT}/codex/agents/explorer.toml|${CODEX_AGENTS_PARENT}/explorer.toml"
+  "${REPO_ROOT}/codex/agents/quick-worker.toml|${CODEX_AGENTS_PARENT}/quick-worker.toml"
+)
+
 for mapping in 'global-hooks.json|hooks.json' 'mcp_config.json|mcp_config.json'; do
   source_path="${REPO_ROOT}/antigravity/.local/${mapping%%|*}"
   if [ -f "${source_path}" ]; then
@@ -152,11 +160,23 @@ check_not_forbidden() {
   local rp
   rp="$(readlink -f "$p" 2>/dev/null || true)"
   case "${rp}" in
-    "${USER_HOME_PATH}/personal/antigravity-config"*|"${USER_HOME_PATH}/.claude"*|"${USER_HOME_PATH}/.kiro"*|"${USER_HOME_PATH}/${USER_HOME_PATH##*/}"*)
+    "${USER_HOME_PATH}/.claude"*|"${USER_HOME_PATH}/.kiro"*)
       echo "[ABORT] Canonical path for ${label} (${p}) resolves inside forbidden path: ${rp}" >&2
       exit 1
       ;;
   esac
+  if [ -n "${AGENT_CONFIG_FORBIDDEN_PATHS:-}" ]; then
+    local extra_item extra_rp
+    local IFS=':'
+    for extra_item in ${AGENT_CONFIG_FORBIDDEN_PATHS}; do
+      [ -n "${extra_item}" ] || continue
+      extra_rp="$(readlink -f "${extra_item}" 2>/dev/null || true)"
+      if [ -n "${extra_rp}" ] && [[ "${rp}" == "${extra_rp}"* ]]; then
+        echo "[ABORT] Canonical path for ${label} (${p}) resolves inside forbidden path: ${rp}" >&2
+        exit 1
+      fi
+    done
+  fi
 }
 
 classify_symlink_dest() {
@@ -181,13 +201,33 @@ classify_symlink_dest() {
   fi
 }
 
-classify_skills_parent() {
-  local p="${AGY_SKILLS_PARENT}"
+classify_dir_parent() {
+  local p="$1"
   if [ -L "${p}" ]; then
     echo "WRONG_SYMLINK"
   elif [ -d "${p}" ]; then
     echo "OK_DIR"
   elif [ -e "${p}" ]; then
+    echo "REAL_FILE"
+  else
+    echo "MISSING"
+  fi
+}
+
+classify_copy_dest() {
+  local src="$1"
+  local dst="$2"
+  if [ -L "${dst}" ]; then
+    echo "WRONG_SYMLINK"
+  elif [ -d "${dst}" ]; then
+    echo "REAL_DIR"
+  elif [ -f "${dst}" ]; then
+    if cmp -s "${src}" "${dst}"; then
+      echo "OK_FILE"
+    else
+      echo "OUTDATED_FILE"
+    fi
+  elif [ -e "${dst}" ]; then
     echo "REAL_FILE"
   else
     echo "MISSING"
@@ -221,16 +261,28 @@ for parent in "${HOME}/.gemini/config" "${HOME}/.codex" "${HOME}/.agents" "${HOM
     check_not_forbidden "${parent}" "destination parent"
   fi
 done
+if [ -d "${CODEX_AGENTS_PARENT}" ] && [ ! -L "${CODEX_AGENTS_PARENT}" ]; then
+  check_not_forbidden "${CODEX_AGENTS_PARENT}" "destination parent"
+fi
 
 CONFLICTS=0
 NEEDS_WORK=0
 
-SKILLS_PARENT_STATUS="$(classify_skills_parent)"
+SKILLS_PARENT_STATUS="$(classify_dir_parent "${AGY_SKILLS_PARENT}")"
 printf '  %-52s : %s\n' "${AGY_SKILLS_PARENT} (parent dir)" "${SKILLS_PARENT_STATUS}"
 if [ "${SKILLS_PARENT_STATUS}" = "REAL_FILE" ]; then
   echo "[CONFLICT] ${AGY_SKILLS_PARENT} is a regular file." >&2
   CONFLICTS=$((CONFLICTS + 1))
 elif [ "${SKILLS_PARENT_STATUS}" != "OK_DIR" ]; then
+  NEEDS_WORK=$((NEEDS_WORK + 1))
+fi
+
+AGENTS_PARENT_STATUS="$(classify_dir_parent "${CODEX_AGENTS_PARENT}")"
+printf '  %-52s : %s\n' "${CODEX_AGENTS_PARENT} (parent dir)" "${AGENTS_PARENT_STATUS}"
+if [ "${AGENTS_PARENT_STATUS}" = "REAL_FILE" ]; then
+  echo "[CONFLICT] ${CODEX_AGENTS_PARENT} is a regular file." >&2
+  CONFLICTS=$((CONFLICTS + 1))
+elif [ "${AGENTS_PARENT_STATUS}" != "OK_DIR" ]; then
   NEEDS_WORK=$((NEEDS_WORK + 1))
 fi
 
@@ -254,6 +306,34 @@ for pair in "${SYMLINK_PAIRS[@]}"; do
     OK_SYMLINK) ;;
     REAL_DIR)
       echo "[CONFLICT] Unexpected real directory at symlink destination: ${dst}" >&2
+      CONFLICTS=$((CONFLICTS + 1))
+      ;;
+    *)
+      NEEDS_WORK=$((NEEDS_WORK + 1))
+      ;;
+  esac
+done
+
+for pair in "${COPY_PAIRS[@]}"; do
+  src="${pair%%|*}"
+  dst="${pair#*|}"
+  if [ ! -e "${src}" ]; then
+    echo "[ABORT] Missing required source: ${src}" >&2
+    exit 1
+  fi
+  check_not_forbidden "${src}" "source"
+
+  if [ "${AGENTS_PARENT_STATUS}" = "WRONG_SYMLINK" ] && [[ "${dst}" == "${CODEX_AGENTS_PARENT}/"* ]]; then
+    status="PENDING_PARENT_DIR"
+  else
+    status="$(classify_copy_dest "${src}" "${dst}")"
+  fi
+  printf '  %-52s : %s\n' "${dst}" "${status}"
+
+  case "${status}" in
+    OK_FILE) ;;
+    REAL_DIR)
+      echo "[CONFLICT] Unexpected real directory at copy destination: ${dst}" >&2
       CONFLICTS=$((CONFLICTS + 1))
       ;;
     *)
@@ -354,6 +434,15 @@ for pdir in "${HOME}/.gemini/config" "${HOME}/.codex" "${HOME}/.agents/skills"; 
   fi
 done
 
+if [ "${AGENTS_PARENT_STATUS}" = "WRONG_SYMLINK" ]; then
+  relocate_existing "${CODEX_AGENTS_PARENT}"
+fi
+if [ ! -d "${CODEX_AGENTS_PARENT}" ]; then
+  mkdir -p "${CODEX_AGENTS_PARENT}"
+  printf 'CREATED_DIR\t%s\t\tagents-parent\n' "${CODEX_AGENTS_PARENT}" >> "${MANIFEST}"
+  echo "[MKDIR] ${CODEX_AGENTS_PARENT}"
+fi
+
 for pair in "${SYMLINK_PAIRS[@]}"; do
   src="${pair%%|*}"
   dst="${pair#*|}"
@@ -367,6 +456,21 @@ for pair in "${SYMLINK_PAIRS[@]}"; do
   ln -s "${src}" "${dst}"
   printf 'CREATED_SYMLINK\t%s\t%s\tlinked\n' "${dst}" "${src}" >> "${MANIFEST}"
   echo "[LINK] ${dst} -> ${src}"
+done
+
+for pair in "${COPY_PAIRS[@]}"; do
+  src="${pair%%|*}"
+  dst="${pair#*|}"
+  status="$(classify_copy_dest "${src}" "${dst}")"
+  if [ "${status}" = "OK_FILE" ]; then
+    continue
+  fi
+  if [ -e "${dst}" ] || [ -L "${dst}" ]; then
+    relocate_existing "${dst}"
+  fi
+  install -m 0644 "${src}" "${dst}"
+  printf 'GENERATED_FILE\t%s\t%s\tcopied\n' "${dst}" "${src}" >> "${MANIFEST}"
+  echo "[COPY] ${dst} <- ${src}"
 done
 
 trap - ERR INT TERM
