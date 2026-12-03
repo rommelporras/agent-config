@@ -5,6 +5,22 @@ All notable changes to this project will be documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.2.0](https://github.com/rommelporras/agent-config/releases/tag/v0.2.0) - 2026-12-03
+
+### Added
+- Repo-local `/ship` release workflow in `.agents/skills/ship/SKILL.md`.
+- `./setup.sh --check` drift detection (exits `2` on drift), `CODEX_HOME` persistence and `$HOME` containment checks, and ownership-checked retirement of removed Codex roles/skills.
+- Regression suites in `tests/` covering rollback progress/retries, ancestor/path validation, and crash-safe staging cleanup.
+
+### Changed
+- Hardened `setup.sh` with directory-fd `flock`, atomic sibling staging, per-row `.rollback-done` checkpoints, full parent-chain validation, and shell-escaped `rollback.sh`.
+- Streamlined Codex harness to a single `reviewer` role (`gpt-6.2-astra`, `medium` effort, inheriting parent sandbox) and 7 skills; made `semantic-review-refactor` strictly read-only.
+- Trimmed `shared/AGENTS.md` and updated `README.md` prerequisites, sandbox notes, and rollback examples.
+
+### Fixed
+- Go formatting/binary verification gates in `shared/references/stack-verification-gates.md` and `shared/skills/go-systems-security/SKILL.md`, plus FIFO-safe `openat` and `fsync`/rename ordering in `linux-fs-toctou.md`.
+- Per-script `bash -n` checks in `.agents/skills/ship/SKILL.md` and aligned `migration` UI metadata.
+
 ## [v0.1.0](https://github.com/rommelporras/agent-config/releases/tag/v0.1.0) - 2026-12-02
 
 Initial consolidated multi-tool release for Google Antigravity and OpenAI Codex (CLI & Desktop), with `claude/` and `kiro/` reserved for future consolidation.
