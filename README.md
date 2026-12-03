@@ -6,11 +6,11 @@
 
 Unified global configuration for **Google Antigravity** (CLI & Desktop) and **OpenAI Codex** (CLI & Desktop) — one repo, every project protected.
 
-- **Single source of truth**: [shared/AGENTS.md](shared/AGENTS.md) feeds both Codex (`~/.codex/AGENTS.md`) and Antigravity's generated `shared-standards.md` rule.
-- **Lean context footprint**: Short always-on rules; language references (`shared/references/`) and skills (`SKILL.md`) load only on demand.
-- **Tiered model routing**: Heavy reviews on `Argon` / `gpt-6.2-astra` (`high`, `read-only`), standard edits on `Neon` / `medium`, and fast lookups on `gpt-6.2-sol`.
+- **Single source of truth**: [shared/AGENTS.md](shared/AGENTS.md) feeds both Codex (`$CODEX_HOME/AGENTS.md`, default `~/.codex/AGENTS.md`) and Antigravity's generated `shared-standards.md` rule.
+- **Lean context footprint**: Short always-on rules; language references (`shared/references/`) load on demand, while skill metadata (name and description) is exposed for discovery and full `SKILL.md` bodies load only when invoked.
+- **Tiered model routing**: Antigravity defaults to `Orchestrator (Neon)` with `Argon` for deep refactors/audits; Codex defines a custom `reviewer` role (`gpt-6.2-astra`, `medium`) for on-demand deep reviews alongside Codex's built-in `explorer` and `worker` roles.
 - **Zero workspace pollution**: External repositories inherit global settings without adding tool-specific config files, and sibling harnesses (`~/.claude`, `~/.kiro`) are never touched.
-- **Safe & reversible install**: `./setup.sh` validates canonical paths upfront, supports `--dry-run`, records backups in `~/.agent-config-backup/`, and rolls back on failure or via `--rollback`.
+- **Safe & reversible install**: `./setup.sh` validates canonical paths upfront, supports `--dry-run` and `--check` (exit `2` on drift), records backups in `~/.agent-config-backup/`, and rolls back on failure or via `--rollback`.
 
 ## Table of Contents
 
@@ -34,29 +34,29 @@ agent-config/                       ← versioned source of truth
 │   ├── references/                 ← on-demand naming/layout & per-language verification gates
 │   └── skills/go-systems-security/ ← shared Go systems & security skill
 ├── antigravity/                    ← Antigravity rules, agents, hooks, MCP templates & 6 skills
-├── codex/                          ← Codex AGENTS.md symlink, 8 dedicated skills & 3 subagents
+├── codex/                          ← Codex AGENTS.md symlink, 6 dedicated skills & reviewer role
 ├── tests/                          ← root installer & Codex wiring test suite
 ├── claude/                         ← reserved for future Claude Code consolidation
 └── kiro/                           ← reserved for future Kiro CLI consolidation
 
-Live wiring in $HOME (managed by ./setup.sh):
+Live wiring in $HOME (managed by ./setup.sh; Linux/WSL default home):
 ├── ~/.gemini/config/
 │   ├── {agents,rules,hooks.json,mcp_config.json} ──→ agent-config/antigravity/...
 │   └── skills/<name> (7 symlinks)                 ──→ antigravity/skills/* + shared/skills/*
-├── ~/.codex/
+├── $CODEX_HOME/ (default ~/.codex/)
 │   ├── AGENTS.md                                  ──→ agent-config/codex/AGENTS.md → shared/AGENTS.md
-│   └── agents/*.toml (0644 copies)                ◀── agent-config/codex/agents/*.toml
-└── ~/.agents/skills/<name> (9 symlinks)           ──→ codex/skills/* + shared/skills/*
+│   └── agents/reviewer.toml (0644 copy)           ◀── agent-config/codex/agents/reviewer.toml
+└── ~/.agents/skills/<name> (7 symlinks)           ──→ codex/skills/* + shared/skills/*
 ```
 
-> `~/.codex/agents/*.toml` are installed as regular `0644` file copies rather than symlinks because Codex (`>= 0.149`) rejects symlinked role files.
+> `~/.codex/agents/*.toml` are installed as regular `0644` file copies rather than symlinks because Codex (`>= 0.149`) rejects symlinked role files. Re-run `./setup.sh` after editing `codex/agents/reviewer.toml` (or run `./setup.sh --check` to detect drift).
 
 ---
 
 ## Quick Start
 
 ### 1. Prerequisites (Ubuntu 24.04 / 26.04 WSL & Linux)
-- **Required for `./setup.sh`**: `bash` and GNU coreutils (`git` to clone). No Python or Node.js runtime is required to link configs.
+- **Required for `./setup.sh`**: `bash`, GNU coreutils, and `flock` (`util-linux`; `git` to clone). No Python or Node.js runtime is required to link configs.
 - **Recommended tooling**:
   ```bash
   sudo apt update && sudo apt install -y git curl jq python3 shellcheck
@@ -91,14 +91,14 @@ cd ~/personal/agent-config
 | Harness | Managed Skills | Agents / Model Tiering |
 |---|---|---|
 | **Antigravity** (`~/.gemini/config/skills/`) | `commit`, `design-spec`, `go-systems-security`, `in-your-own-words`, `milestone-signoff`, `react-vite-ts`, `retro` | `Orchestrator (Neon)` default, `Argon` for deep refactors/audits; read-only `code-auditor` & specialist reviewers |
-| **Codex** (`~/.agents/skills/` & `~/.codex/agents/`) | `go-systems-security`, `investigate-first`, `lean-build`, `migration`, `safe-refactor`, `semantic-review-refactor`, `spec-plan-critic`, `surgical-patch`, `verify-and-stop` | `reviewer` (`gpt-6.2-astra`, `high`, `read-only`), `explorer` (`gpt-6.2-sol`, `low`, `read-only`), `quick-worker` (`gpt-6.2-sol`, `medium`, `workspace-write`) |
+| **Codex** (`~/.agents/skills/` & `$CODEX_HOME/agents/`) | `go-systems-security`, `investigate-first`, `migration`, `safe-refactor`, `semantic-review-refactor`, `spec-plan-critic`, `surgical-patch` | `reviewer` (`gpt-6.2-astra`, `medium`; inherits parent sandbox — use a read-only parent session when enforcement is required); built-in `explorer` & `worker` handle lookups/edits |
 
 ---
 
 ## Security & Precedence
 
-- **Global vs. Project**: Project-level `AGENTS.md` / `.agents/` files layer on top of global rules without overwriting them; global personal skills take precedence if a name collides.
-- **Guardrails**: Blocks credential reads (`.env*`, `*token*`, `*secret*`, `~/.ssh/*`, `~/.aws/credentials`), enforces read-only cloud/IaC CLIs (`terraform`, `helm`, `kubectl`, `aws`), and forbids direct `main`/`master` commits, `--force`, `git reset --hard`, or AI attribution.
+- **Global vs. Project**: Project-level `AGENTS.md` / `.agents/` files layer on top of global rules without overwriting them. Same-name global and project skills can both appear in selectors.
+- **Operating Instructions vs. Enforcement**: `shared/AGENTS.md` states operating instructions against reading sensitive files (`.env*`, `*token*`, `*secret*`, `~/.ssh/*`, `~/.aws/credentials`), running mutating cloud/IaC CLIs (`terraform`, `helm`, `kubectl`, `aws`), or pushing/resetting `main`/`master`. Actual enforcement comes from the harness sandbox, Antigravity `settings.json` deny rules, and cloud/account IAM policies.
 - **Sibling isolation**: `./setup.sh` refuses to write through symlinks resolving into `~/.claude`, `~/.kiro`, or any colon-separated path in `AGENT_CONFIG_FORBIDDEN_PATHS`.
 
 ---
@@ -106,12 +106,13 @@ cd ~/personal/agent-config
 ## Verification & Rollback
 
 ```bash
-bash -n setup.sh && shellcheck -S warning setup.sh
+bash -n setup.sh && bash -n antigravity/setup.sh && shellcheck -S warning setup.sh antigravity/setup.sh
+./setup.sh --check   # exits 0 if converged, 2 on drift
 python3 -m unittest discover -s tests -v
 (cd antigravity && ./setup.sh --validate && ./tests/run_tests.sh)
 
-# Roll back a specific setup run
-./setup.sh --rollback ~/.agent-config-backup/setup-<timestamp>
+# Roll back a specific setup run (pass the backup directory printed by ./setup.sh)
+./setup.sh --rollback "$backup_dir"
 ```
 
 ---

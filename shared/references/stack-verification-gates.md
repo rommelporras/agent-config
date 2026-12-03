@@ -20,7 +20,7 @@ Run the matching gates for every stack touched by a change. Never silently skip 
 - Standard library first (avoid premature interfaces or DI frameworks); wrap errors with `%w`; propagate `context.Context`.
 - Bind security-sensitive filesystem checks to open descriptors (`openat`/`O_NOFOLLOW`/`fstat`/`statfs`) rather than path prefixes or `os.Root` alone.
 - Verify with:
-  - `gofmt -l .`
+  - `unformatted="$(gofmt -l .)" && test -z "$unformatted"`
   - `go vet ./...`
   - `go test -race ./...`
   - `staticcheck ./...` and `govulncheck ./...` (when installed)

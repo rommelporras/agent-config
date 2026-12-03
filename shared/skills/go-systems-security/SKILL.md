@@ -1,9 +1,9 @@
 ---
 name: go-systems-security
 description: >-
-  Implements, reviews, and hardens Go 1.24+ systems, CLI, net/http, and
-  security-critical code. Use for filesystem confinement, cross-process file
-  locking, bounded subprocess/Git execution, and loopback HTTP isolation.
+  Implements, reviews, and hardens security-critical Go 1.24+ systems code:
+  filesystem confinement, cross-process file locking, bounded subprocess/Git
+  execution, and loopback HTTP isolation.
 ---
 
 # Go Systems & Security
@@ -27,11 +27,11 @@ Follow Effective Go and the Google Go Style Guide with a standard-library-first 
 Run before reporting completion with a scrubbed hermetic environment (`HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache` when OS sandboxing or clean CI parity applies; `staticcheck` and `govulncheck` require writable `GOCACHE` and `XDG_CACHE_HOME`). Keep analyzer versions aligned with the Go toolchain (e.g., Go `1.27+` requires `staticcheck >= v0.8.2` and `govulncheck >= v1.10.0`; `govulncheck@v1.1.4` panics on Go 1.27 AST):
 
 ```bash
-gofmt -l .
+unformatted="$(gofmt -l .)" && test -z "$unformatted"
 go vet ./...
 GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}" HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build go test -race -count=1 ./...
 # When installed (provide writable GOCACHE and XDG_CACHE_HOME under HOME=/nonexistent):
 GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}" HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache staticcheck ./...
 GOMODCACHE="${GOMODCACHE:-$(go env GOMODCACHE)}" HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache govulncheck ./...
-HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache govulncheck -mode=binary ./bin/<app>
+HOME=/nonexistent GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GOCACHE=/tmp/go-build XDG_CACHE_HOME=/tmp/xdg-cache govulncheck -mode=binary "./bin/${APP_BIN:?set APP_BIN}"
 ```

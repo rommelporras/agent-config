@@ -3,7 +3,7 @@
 ## Descriptor-Bound Operations
 
 - Never rely on string-prefix path checks (`strings.HasPrefix`) or `os.Root` alone for security-critical confinement—`os.Root` still permits contained symlinks and mount crossings.
-- Walk untrusted relative segments descriptor-by-descriptor using `openat` (`O_RDONLY | O_NOFOLLOW | O_CLOEXEC`, adding `O_DIRECTORY` for directories) and pin identity via `Fstat` (`dev`, `ino`, `nlink`, `mode`).
+- Walk untrusted relative segments descriptor-by-descriptor using `openat` (`O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK`, adding `O_DIRECTORY` for directories, or `O_PATH | O_NOFOLLOW | O_CLOEXEC` for metadata-only classification) so opening an unknown leaf cannot block on a FIFO before `Fstat` checks (`dev`, `ino`, `nlink`, `mode`).
 - Check the underlying filesystem type on the **opened leaf file descriptor** via `fstatfs` (e.g., distinguish WSL ext4 from Windows `9p`/`drvfs`) rather than trusting mount-table prefixes.
 - Enforce exact modes (`0700` dirs, `0600` files) on private state, reject `nlink > 1` hard-linked restore targets, and reject FIFOs, sockets, devices, and symlink cycles.
 
@@ -17,7 +17,7 @@
 
 - Hold an `flock`-backed per-scope `.lock` file (verified against pinned `dev`/`ino`) across the entire read-modify-write cycle.
 - Acquire multi-scope locks in one canonical order (e.g., canonical lexicographical order such as `scope-a` before `scope-b`) to prevent deadlocks and cross-scope races.
-- Write updates to a sibling temp file (`O_CREAT|O_EXCL`), `fsync` the file and parent directory where required, and replace atomically via `Renameat` / `os.Rename`.
+- Write updates to a sibling temp file (`O_CREAT|O_EXCL`), `fsync` the temp file, replace atomically via `Renameat` / `os.Rename`, and then `fsync` the parent directory where required.
 
 ## Pre-Backup Rejection & Dual-Store Publish
 

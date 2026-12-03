@@ -17,7 +17,7 @@ Repo-local release workflow for `agent-config`. Never run without explicit user 
    - Check latest tag: `git describe --tags --abbrev=0 2>/dev/null || echo "none"`.
 2. **Verification Gate (Must Pass Before Tagging)**:
    ```bash
-   bash -n setup.sh antigravity/setup.sh && shellcheck -S warning setup.sh antigravity/setup.sh
+   bash -n setup.sh && bash -n antigravity/setup.sh && shellcheck -S warning setup.sh antigravity/setup.sh
    python3 -m unittest discover -s tests -v
    (cd antigravity && ./setup.sh --validate && ./tests/run_tests.sh)
    ```

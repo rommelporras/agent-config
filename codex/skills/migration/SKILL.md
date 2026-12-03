@@ -13,5 +13,6 @@ Map current readers, writers, data shape, compatibility window, and ownership be
 - Sequence expand, migrate, verify, then contract when applicable.
 - Make retries idempotent and partial failure observable.
 - Verify old and new paths at required transition stages.
+- Test upgrades using data written by the actual earlier version with old and new records in the same store; represent missing historical evidence as unknown rather than reconstructing from current settings unless the data contract establishes it.
 
 Stop after requested stage passes; do not perform later destructive contraction implicitly.

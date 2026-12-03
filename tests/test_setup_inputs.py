@@ -60,6 +60,16 @@ class SetupInputTests(InstallerFixture):
             self.assertIn("forbidden path", result.stdout + result.stderr)
             self.assertEqual(list(forbidden.iterdir()), [])
 
+    def test_directory_at_copy_source_fails_preflight(self):
+        role = self.checkout / "codex/agents/reviewer.toml"
+        role.unlink()
+        role.mkdir()
+        for args in [("--dry-run",), ("--check",), ()]:
+            result = self.run_setup(*args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(str(role), result.stderr)
+            self.assertEqual(list(self.home.iterdir()), [])
+
     def test_antigravity_setup_monorepo_guard_and_materialize_only(self):
         shutil.copytree(REPO_ROOT / "antigravity", self.checkout / "antigravity", dirs_exist_ok=True)
         agy_setup = self.checkout / "antigravity/setup.sh"
