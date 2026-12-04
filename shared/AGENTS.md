@@ -30,7 +30,7 @@
   - **Helm**: `lint`, `template`, `diff`, `list`, `get`, `status` only (never `install`, `upgrade`, `delete`, `uninstall`, `rollback`).
   - **kubectl**: `get`, `describe`, `logs`, `top`, `explain`, `diff` only (never `apply`, `create`, `delete`, `edit`, `patch`, `scale`, `exec`, `drain`, `cordon`, `uncordon`, `taint`, `run`, `cp`, `set`, `label`, `annotate`, `replace`, `expose`, `autoscale`, `debug`, `rollout restart/undo/pause/resume`).
   - **AWS CLI**: Read-only `describe-*`, `list-*`, `get-*` only—excluding secret reads (`secretsmanager get-secret-value`, `ssm get-parameter*`, `ecr get-login-password`). Never `create-*`, `delete-*`, `update-*`, `put-*`, `modify-*`, `terminate-*`, `start-*`, `stop-*`, `run-*`, `invoke`, `register-*`, `deregister-*`, `enable-*`, `disable-*`, `attach-*`, `detach-*`, `tag-*`, `untag-*`, `s3 rm/rb/mb/cp/mv/sync`, or `cloudformation deploy`.
-- **Git safety**: Never commit directly to `main`/`master` without explicit approval, never `git reset --hard`, never force-push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`), never auto-push, and never include AI attribution in commits, code, or docs.
+- **Git safety**: Never commit directly to `main`/`master` without explicit approval, never `git reset --hard`, never force-push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`), never auto-push, and never include AI attribution in commits, code, or docs. For all non-trivial commits—including multi-slice implementation plans—use the detailed `commit` skill (`why` / `what` / verification body) and never use `caveman-commit` one-liners.
 
 ## 6. On-Demand Stack References
 - Naming & module layout idioms: `~/.agents/skills/spec-plan-critic/references/stack-naming-and-layout.md`
