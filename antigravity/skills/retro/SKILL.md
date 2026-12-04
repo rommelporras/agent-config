@@ -12,7 +12,7 @@ description: >-
 Analyze how this session (or a recent transcript) ran against your Antigravity CLI configuration and propose targeted, non-bloating improvements for user approval.
 
 ## 1. Sources to Inspect Read-Only
-1. **Session usage & cache telemetry**: Run the offline usage analyzer against the current transcript first (`python3 ~/.gemini/config/skills/retro/scripts/analyze_usage.py --transcript <current-transcript>`, or `skills/retro/scripts/analyze_usage.py` inside this repo; if `--brain-dir` sibling sessions are blocked by sandbox permissions, analyze `--transcript` standalone and note the boundary).
+1. **Session usage & cache telemetry**: Run the offline usage analyzer against the current transcript first (`python3 ~/.gemini/config/skills/retro/scripts/analyze_usage.py --transcript <current-transcript>`, or `skills/retro/scripts/analyze_usage.py` inside this repo; if `--brain-dir` sibling sessions are blocked by sandbox permissions, analyze `--transcript` standalone and note the boundary). When invoked from an external workspace where `~/.gemini/config` is hidden by the terminal sandbox, parse `<current-transcript>` directly with inline `python3` instead of bypassing the sandbox.
 2. **Session transcript**: Current session `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (read matching step lines in `transcript_full.jsonl` only when `truncated_fields` is set). For past sessions, inspect recent `<appDataDir>/brain/*/.system_generated/logs/transcript.jsonl` if readable inside the sandbox (otherwise ask the user to attach or switch into the target session).
 3. **Active harness configs**: Inspect repo configs (`settings/settings.json`, `.agents/rules/*.md`, `.agents/agents/*.md`, `skills/*/SKILL.md`, `hooks/`) when inside the config repo, or installed global configs (`~/.gemini/antigravity-cli/settings.json`, `~/.gemini/config/{rules,agents,skills,hooks.json}`) when invoked in an external repository.
 
@@ -20,7 +20,7 @@ Analyze how this session (or a recent transcript) ran against your Antigravity C
 - **Token, Cache & Thinking Efficiency**: Review Turn-0 baseline tax, per-model cache hit %, cache-miss spike causes (`model_switch`, `idle_ttl_gap`, `heavy_tool_output`, `context_shift`), duplicate/serial `read_file` calls, retry loops, and thinking-heavy steps.
 - **Planner & Orchestration**: Should `Orchestrator (Neon)` have flipped to `Argon` (`/model`), used `/plan`, or delegated to `research`, `code-auditor`, or `run_workflow`?
 - **Permission & Sandbox Friction**: Repeated `ask` prompts on safe commands or overly broad `allow` rules in `settings.json`.
-- **Verification & Failures**: Errors (`status: "ERROR"` in transcript), retries, or skipped test/lint gates.
+- **Verification & Failures**: Errors (`status: "ERROR"` in transcript), retries, skipped test/lint gates, or bug fixes committed alongside their regression test in one pass without observing Red first.
 - **Rule & Skill Gaps vs. Bloat**: Missing workflow triggers vs. rules to condense/delete so every rule file stays `<= 24,000` bytes, the config repo's combined always-on rules stay `< 4,000` tokens, and total active rules stay well within AGY's `20,000`-token `defaultRulesBudget`.
 - **Positive Patterns**: Note up to 1 effective workflow pattern worth preserving.
 

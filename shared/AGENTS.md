@@ -5,7 +5,7 @@
 - Never write tool-only config files (`GEMINI.md`, `.agents/`, `hooks.json`, or copied steering files) into external third-party repos; user-owned multi-tool repos may maintain a vendor-neutral root `AGENTS.md`.
 
 ## 2. Context & Decision Hygiene
-- Run noisy tools with concise flags (`pytest -q --tb=short`, `git diff --stat` before full diffs), read targeted line ranges on files `> 300` lines, and delegate broad multi-file scans when available.
+- Run noisy tools with concise flags (`pytest -q --tb=short`, `git diff --stat` before full diffs), read targeted line ranges on files `> 300` lines (when editing multiple regions of a `300–500` line file, read the needed section block once instead of serial small slices), and delegate broad multi-file scans when available.
 - Never ask routine "how would you like to proceed?" follow-ups when context already implies the next step. Run safe, non-destructive verification automatically; ask only on critical, ambiguous, or safety-gated decisions (e.g., committing to `main`, destructive actions, architectural forks).
 
 ## 3. Human-Readable Code Over Token Brevity
