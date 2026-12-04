@@ -98,7 +98,7 @@ cd ~/personal/agent-config
 ## Security & Precedence
 
 - **Global vs. Project**: Project-level `AGENTS.md` / `.agents/` files layer on top of global rules without overwriting them. Same-name global and project skills can both appear in selectors.
-- **Operating Instructions vs. Enforcement**: `shared/AGENTS.md` states operating instructions against reading sensitive files (`.env*`, `*token*`, `*secret*`, `~/.ssh/*`, `~/.aws/credentials`), running mutating cloud/IaC CLIs (`terraform`, `helm`, `kubectl`, `aws`), or pushing/resetting `main`/`master`. Actual enforcement comes from the harness sandbox, Antigravity `settings.json` deny rules, and cloud/account IAM policies.
+- **Operating Instructions vs. Enforcement**: `shared/AGENTS.md` states operating instructions against reading sensitive files (`.env*`, `*token*`, `*secret*`, `~/.ssh/*`, `~/.aws/credentials`), running mutating cloud/IaC CLIs (`terraform`, `helm`, `kubectl`, `aws`), or force-pushing/hard-resetting. Actual enforcement comes from the harness sandbox, Antigravity `settings.json` deny rules, and cloud/account IAM policies.
 - **Sibling isolation**: `./setup.sh` refuses to write through symlinks resolving into `~/.claude`, `~/.kiro`, or any colon-separated path in `AGENT_CONFIG_FORBIDDEN_PATHS`.
 
 ---
@@ -122,6 +122,7 @@ python3 -m unittest discover -s tests -v
 - [shared/AGENTS.md](shared/AGENTS.md) — Global engineering, naming, comment, and security standards
 - [antigravity/README.md](antigravity/README.md) — Antigravity-specific harness blueprint and commands
 - [antigravity/docs/desktop-app.md](antigravity/docs/desktop-app.md) — Antigravity Desktop & WSL setup notes
+- [antigravity/docs/desktop-permissions.md](antigravity/docs/desktop-permissions.md) — Copy-paste Antigravity Desktop UI permissions & manual sync tracker
 - [antigravity/docs/architecture-and-safety.md](antigravity/docs/architecture-and-safety.md) — Sandbox, permission precedence, and safety model
 
 ---

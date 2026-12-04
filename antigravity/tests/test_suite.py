@@ -239,6 +239,7 @@ class TestConfigsAndSchemas(unittest.TestCase):
         for required_ask in (
             "command(git commit *)",
             "command(git push *)",
+            "command(git -* push *)",
             "command(git switch *)",
             "command(git branch -D *)",
             "command(pip3 install *)",
@@ -251,13 +252,25 @@ class TestConfigsAndSchemas(unittest.TestCase):
             self.assertIn(required_ask, asklist)
 
         denylist = settings["permissions"]["deny"]
-        for stale_wildcard in (
+        for disallowed_deny in (
             "command(git push * main*)",
             "command(git push * master*)",
             "command(git -* push * main*)",
             "command(git -* push * master*)",
+            "command(git push * main)",
+            "command(git push * master)",
+            "command(git push * *:main)",
+            "command(git push * *:master)",
+            "command(git push * *refs/heads/main)",
+            "command(git push * *refs/heads/master)",
+            "command(git -* push * main)",
+            "command(git -* push * master)",
+            "command(git -* push * *:main)",
+            "command(git -* push * *:master)",
+            "command(git -* push * *refs/heads/main)",
+            "command(git -* push * *refs/heads/master)",
         ):
-            self.assertNotIn(stale_wildcard, denylist)
+            self.assertNotIn(disallowed_deny, denylist)
 
         for expected_deny in (
             "command(sudo *)",
@@ -266,9 +279,6 @@ class TestConfigsAndSchemas(unittest.TestCase):
             "command(git push --force *)",
             "command(git push --force-with-lease*)",
             "command(git push --force-if-includes*)",
-            "command(git push * main)",
-            "command(git push * *:main)",
-            "command(git push * *refs/heads/main)",
             "command(git push * +*)",
             "command(git -* push * +*)",
             "command(git clean -*f*)",
