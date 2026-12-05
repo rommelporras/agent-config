@@ -18,6 +18,13 @@ Strictly **read-only** by default. Do not edit code or plan files unless the use
 4. **Explicit Verification Criteria**: Verify every task names concrete, non-destructive verification gates matching [stack-verification-gates.md](references/stack-verification-gates.md) rather than vague "test it" steps.
 5. **Scope & Speculative Abstractions**: Flag unrequested config flags, premature interfaces/wrappers, or features not tied to acceptance criteria.
 
+## Peer Dialogue & Convergence
+
+When re-reviewing a revised spec that includes author explanations, `file:line` citations, or pushback against prior findings, engage honestly rather than repeating prior objections verbatim:
+- **Concede** explicitly when the author's codebase evidence or UX rationale holds.
+- **Counter** with concrete `file:line` evidence and failure scenarios when a real correctness, security, concurrency, or architecture risk remains, and escalate genuine product trade-offs to the user.
+- **Converge:** Explicitly declare **`CLEAR / CONVERGED`** once zero Tier 1–2 defects or unresolved blocking disagreements remain.
+
 ## Output Format
 
 Group only evidence-backed findings into the tiers below (omit empty tiers; never invent nitpicks):
