@@ -6,6 +6,7 @@
 - Walk untrusted relative segments descriptor-by-descriptor using `openat` (`O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK`, adding `O_DIRECTORY` for directories, or `O_PATH | O_NOFOLLOW | O_CLOEXEC` for metadata-only classification) so opening an unknown leaf cannot block on a FIFO before `Fstat` checks (`dev`, `ino`, `nlink`, `mode`).
 - Check the underlying filesystem type on the **opened leaf file descriptor** via `fstatfs` (e.g., distinguish WSL ext4 from Windows `9p`/`drvfs`) rather than trusting mount-table prefixes.
 - Enforce exact modes (`0700` dirs, `0600` files) on private state, reject `nlink > 1` hard-linked restore targets, and reject FIFOs, sockets, devices, and symlink cycles.
+- Filter excluded or removed entities by live registry ID **before** opening their retained artifact directories (checkpoints, handoffs, cache digests) so malformed or permissive archived files cannot break active readers for live siblings; test with a live sibling alongside malformed archived records.
 
 ## Bounded Reads & Symlink Accounting
 
@@ -18,6 +19,8 @@
 - Hold an `flock`-backed per-scope `.lock` file (verified against pinned `dev`/`ino`) across the entire read-modify-write cycle.
 - Acquire multi-scope locks in one canonical order (e.g., canonical lexicographical order such as `scope-a` before `scope-b`) to prevent deadlocks and cross-scope races.
 - Write updates to a sibling temp file (`O_CREAT|O_EXCL`), `fsync` the temp file, replace atomically via `Renameat` / `os.Rename`, and then `fsync` the parent directory where required.
+- Under the lock, re-verify live registration **before** creating directories or mutating state, and run final target parent/inode/hash rechecks **inside** the lock held across the final `Renameat`.
+- Test lock-contention TOCTOU with deterministic channel synchronization (trigger the concurrent edit only after the operation requests the final lock) rather than `time.Sleep`, and bound concurrent-writer waits with timeouts plus `defer close(release)` to prevent goroutine leaks on failure.
 
 ## Pre-Backup Rejection & Dual-Store Publish
 
