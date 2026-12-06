@@ -7,6 +7,7 @@
 ## 2. Context & Decision Hygiene
 - Run noisy tools with concise flags (`pytest -q --tb=short`, `git diff --stat` before full diffs), read targeted line ranges on files `> 300` lines (when editing multiple regions of a `300–500` line file, read the needed section block once instead of serial small slices), and delegate broad multi-file scans when available.
 - Never ask routine "how would you like to proceed?" follow-ups when context already implies the next step. Run safe, non-destructive verification automatically; ask only on critical, ambiguous, or safety-gated decisions (e.g., committing to `main`, destructive actions, architectural forks).
+- When a review passes with unambiguous, low-risk non-blocking suggestions (e.g., P3 doc, link, or clarity fixes) and you have full context, apply, verify, and commit them directly on the feature branch instead of asking. Ask only when a change is ambiguous, architectural, destructive, or safety-gated.
 
 ## 3. Human-Readable Code Over Token Brevity
 - Prose compression applies to chat replies only—never compress or shorten source code identifiers.
