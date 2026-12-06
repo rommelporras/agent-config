@@ -38,6 +38,8 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | `react-vite-ts` | React 19 + TypeScript + Vite SPA work | Enforces untrusted Markdown/diff safety, runtime API guards, devtool UX, a11y & compiled-bundle Playwright checks. |
 | `design-spec` skill | Authoring a saved design spec / RFC | Enforces a no-code gate, 3-assumption stress test, spec skeleton & `code-auditor` check. |
 | `commit` skill | When explicitly ready to commit | Matches repo commit conventions first, scans secrets/attribution, runs gates & writes commit bodies. |
+| `handoff` (`/handoff`) | Before switching agents or quota pause | Writes concise repo-root `HANDOFF.md` (< 60 lines), syncs checklists & outputs 1-line resume prompt. |
+| `ship` (`/ship`) | Landing `feature/*` or releasing on `main` | Pushes `feature/*`, creates/merges PR on green CI, or bumps SemVer, `CHANGELOG.md`, tag & GitHub Release. |
 | `/learn` | Right after a single correction | Interactive AGY command creating a propose-only rule/skill diff (`learning_proposal.md`). |
 | `retro` skill | End of a friction-heavy session / weekly | Propose-only audit of `transcript.jsonl` (`analyze_usage.py` cache/token/waste report), permissions, planner routing & rule bloat. |
 | `/ponytail` (`lite\|full\|ultra`) *(optional `ponytail` plugin)* | Everyday implementation | Keeps diffs minimal (`full` default); `ultra` pushes back on bloat. |

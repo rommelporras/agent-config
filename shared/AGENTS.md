@@ -39,3 +39,8 @@
 - Naming & module layout idioms: `~/.agents/skills/spec-plan-critic/references/stack-naming-and-layout.md`
 - Language & browser verification gates: `~/.agents/skills/spec-plan-critic/references/stack-verification-gates.md`
 - When using this repository without the installed skills, both files are in `shared/references/` under the agent-config checkout.
+
+## 7. Cross-Agent Continuity
+- **Session start**: Check `git status -sb`, `HANDOFF.md` (if present), and any active `TODO.md`, spec, or plan before proposing or redoing work.
+- **During work**: Update completed checkboxes in `TODO.md` (or the active plan) as each step finishes so disk state stays accurate if a quota limit hits mid-task.
+- **Cleanup**: Delete `HANDOFF.md` once its task is merged or superseded.

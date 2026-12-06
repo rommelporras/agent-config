@@ -830,7 +830,9 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             (skill_name, PROJECT_ROOT / "skills" / skill_name / "SKILL.md")
             for skill_name in skill_dirs
         ] + [
-            ("go-systems-security", MONOREPO_ROOT / "shared" / "skills" / "go-systems-security" / "SKILL.md")
+            (skill_dir.name, skill_dir / "SKILL.md")
+            for skill_dir in sorted((MONOREPO_ROOT / "shared" / "skills").iterdir())
+            if skill_dir.is_dir()
         ]
         for skill_name, skill_path in skill_paths:
             self.assertLessEqual(skill_path.stat().st_size, 15000)

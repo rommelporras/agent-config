@@ -118,6 +118,7 @@ init_managed_paths() {
     "${REPO_ROOT}/antigravity/skills/retro|${AGY_SKILLS_PARENT}/retro"
     "${REPO_ROOT}/antigravity/skills/in-your-own-words|${AGY_SKILLS_PARENT}/in-your-own-words"
     "${REPO_ROOT}/shared/skills/go-systems-security|${AGY_SKILLS_PARENT}/go-systems-security"
+    "${REPO_ROOT}/shared/skills/handoff|${AGY_SKILLS_PARENT}/handoff"
     "${REPO_ROOT}/shared/skills/ship|${AGY_SKILLS_PARENT}/ship"
     "${REPO_ROOT}/codex/AGENTS.md|${CODEX_HOME_DIR}/AGENTS.md"
     "${REPO_ROOT}/codex/skills/investigate-first|${HOME}/.agents/skills/investigate-first"
@@ -127,6 +128,7 @@ init_managed_paths() {
     "${REPO_ROOT}/codex/skills/spec-plan-critic|${HOME}/.agents/skills/spec-plan-critic"
     "${REPO_ROOT}/codex/skills/semantic-review-refactor|${HOME}/.agents/skills/semantic-review-refactor"
     "${REPO_ROOT}/shared/skills/go-systems-security|${HOME}/.agents/skills/go-systems-security"
+    "${REPO_ROOT}/shared/skills/handoff|${HOME}/.agents/skills/handoff"
     "${REPO_ROOT}/shared/skills/ship|${HOME}/.agents/skills/ship"
   )
 

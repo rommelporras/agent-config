@@ -143,9 +143,9 @@ class TestCodexConfigOwnership(InstallerFixture):
         actual_skills = {p.name for p in skills_root.iterdir() if p.is_dir()}
         self.assertEqual(actual_skills, expected_skills)
 
-        skill_dirs = [skills_root / name for name in sorted(expected_skills)] + [
-            REPO_ROOT / "shared/skills/go-systems-security"
-        ]
+        skill_dirs = [skills_root / name for name in sorted(expected_skills)] + sorted(
+            p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir()
+        )
         for skill_dir in skill_dirs:
             skill_md = skill_dir / "SKILL.md"
             self.assertTrue(skill_md.is_file(), f"Missing {skill_md}")
@@ -184,9 +184,9 @@ class TestCodexConfigOwnership(InstallerFixture):
     def test_skill_and_ui_yaml_schemas(self):
         if yaml is None:
             self.skipTest("PyYAML not installed")
-        skills = sorted((REPO_ROOT / "codex/skills").iterdir()) + [
-            REPO_ROOT / "shared/skills/go-systems-security"
-        ]
+        skills = sorted((REPO_ROOT / "codex/skills").iterdir()) + sorted(
+            p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir()
+        )
         expected_ui_skills = {"investigate-first", "migration", "safe-refactor", "surgical-patch"}
         actual_ui_skills = set()
 
