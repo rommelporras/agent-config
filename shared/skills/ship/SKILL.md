@@ -41,10 +41,10 @@ Run on `main` (either directly or after Stage 1 for a milestone/release).
    - Run the repository's configured verification suite (`Makefile`, `AGENTS.md`, `setup.sh`, `package.json`, or `pyproject.toml`) unless the exact `HEAD` SHA already passed CI/full gate with zero subsequent edits. Halt immediately on any failure.
 2. **Version & Tag Collision Check**:
    - Check latest tag: `git describe --tags --abbrev=0 2>/dev/null || echo "none"`.
-   - Use explicit `[vX.Y.Z]` / `["Short Title"]` arguments if provided; otherwise propose a SemVer bump from commits since the last tag (`!:` / `BREAKING CHANGE` -> minor while `0.x.y` or confirm major, `feat:` -> minor, `fix:`/`docs:`/`refactor:`/`chore:` -> patch).
+   - Use explicit `[vX.Y.Z]` / `["Short Title"]` arguments if provided. If no tag exists yet (`none`), default to `v0.1.0` for the initial release rather than inferring a higher tag from internal version strings. Otherwise propose a SemVer bump from commits since the last tag (`!:` / `BREAKING CHANGE` -> minor while `0.x.y` or confirm major, `feat:` -> minor, `fix:`/`docs:`/`refactor:`/`chore:` -> patch).
    - Abort if `v<VERSION>` already exists locally (`git tag -l "v<VERSION>"`) or on `origin` (`git ls-remote --tags origin "refs/tags/v<VERSION>"`).
 3. **Version-File Sync Check**:
-   - Inspect repository version declarations (`package.json`, `pyproject.toml`, `cmd/*/main.go`, `README.md`, etc.) and include any needed `<VERSION>` updates in the release commit.
+   - Inspect user-facing version declarations (`package.json`, `pyproject.toml`, `cmd/*/main.go`, `README.md`, etc.) and sync them only when they do not conflict with test-asserted internal milestone/protocol constants; re-run affected tests if any code or config version file changes.
 4. **Draft Release Notes & Confirmation Gate**:
    - Group commits since the last tag (or initial release) into Keep a Changelog categories (`Added`, `Changed`, `Fixed`, omitting empty sections) with human-readable bullets and **zero** AI attribution.
    - Present a compact Release Plan (`Version`, `Title` as `v<VERSION> - <Short Title>`, `Version files`, `CHANGELOG.md` action, `Remote`, and preview notes) and **wait for explicit user confirmation** before mutating `main`, tags, or GitHub Releases.
