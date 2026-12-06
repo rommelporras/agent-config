@@ -65,7 +65,14 @@
       "command(npm run test:browser)",
       "command(terraform validate*)",
       "command(terraform fmt -check *)",
-      "command(helm lint *)"
+      "command(helm lint *)",
+      "command(git push origin feature/*)",
+      "command(git push -u origin feature/*)",
+      "command(gh pr view*)",
+      "command(gh pr list*)",
+      "command(gh pr checks*)",
+      "command(gh pr create*)",
+      "command(gh pr merge*)"
     ],
     "ask": [
       "command(git commit *)",
