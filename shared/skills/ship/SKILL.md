@@ -1,22 +1,23 @@
 ---
 name: ship
 description: >-
-  Feature-branch shipping workflow invoked via /ship or $ship: verifies clean
-  feature branch, pushes with explicit refspec, opens or reuses a GitHub PR,
-  watches CI checks, merges into main on green, syncs local main, and lists
-  remaining TODO.md follow-ups.
+  Global shipping and release workflow invoked via /ship or $ship. Lands a
+  verified feature/* branch via PR and CI merge, then manages SemVer bumping,
+  version-file sync, Keep a Changelog updates, annotated git tags, and GitHub
+  Releases on main.
 ---
 
-# Ship Feature Branch (`/ship` / `$ship`)
+# Ship & Release (`/ship` / `$ship`)
 
-Automate shipping a verified `feature/*` branch into `main`. Inside `agent-config`, the workspace-local `.agents/skills/ship/SKILL.md` retains precedence for SemVer/CHANGELOG/tag releases.
+Two-stage shipping and release workflow. Inside `agent-config`, the workspace-local `.agents/skills/ship/SKILL.md` retains precedence for `agent-config` releases.
 
-## Workflow
+## Stage 1 — Land Feature Branch (When on `feature/*`)
+
+Skip to Stage 2 if already on `main` (or `master`).
 
 1. **Pre-Flight Checks**:
-   - Verify current branch matches `feature/*` (`git branch --show-current`); halt immediately on `main` or `master`.
-   - Verify working tree is clean (`git status --short` empty).
-   - Run `git fetch origin`, confirm `origin/main..HEAD` has commits (`git rev-list --count origin/main..HEAD`), and verify there are no merge conflicts against `origin/main`.
+   - Verify current branch matches `feature/*` (`git branch --show-current`) and working tree is clean (`git status --short` empty).
+   - Run `git fetch origin`, confirm `origin/main..HEAD` has commits (`git rev-list --count origin/main..HEAD`), and verify zero merge conflicts against `origin/main`.
 2. **Push Feature Branch (Explicit Refspec)**:
    - Run `git push -u origin <feature-branch>` (never `--force`, `--force-with-lease`, or bare `git push`).
 3. **Create or Reuse Pull Request**:
@@ -30,12 +31,48 @@ Automate shipping a verified `feature/*` branch into `main`. Inside `agent-confi
    - If `.github/workflows/` exists, run `gh pr checks --watch` and halt immediately on any failure.
    - Once checks pass, inspect allowed merge methods (`gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`) and merge using `--squash --delete-branch` (or the repository's configured linear-history method).
    - Sync local `main`: `git checkout main && git pull --ff-only`, and confirm the local feature branch is pruned.
-5. **Post-Merge Backlog Handoff**:
+
+## Stage 2 — Version, Changelog, Tag & GitHub Release
+
+Run on `main` (either directly or after Stage 1 for a milestone/release).
+
+1. **Pre-Flight & Verification Gate**:
+   - Confirm branch is `main`, working tree is clean (`git status --short` empty), and `origin` is configured (`git remote -v`).
+   - Run the repository's configured verification suite (`Makefile`, `AGENTS.md`, `setup.sh`, `package.json`, or `pyproject.toml`) unless the exact `HEAD` SHA already passed CI/full gate with zero subsequent edits. Halt immediately on any failure.
+2. **Version & Tag Collision Check**:
+   - Check latest tag: `git describe --tags --abbrev=0 2>/dev/null || echo "none"`.
+   - Use explicit `[vX.Y.Z]` / `["Short Title"]` arguments if provided; otherwise propose a SemVer bump from commits since the last tag (`!:` / `BREAKING CHANGE` -> minor while `0.x.y` or confirm major, `feat:` -> minor, `fix:`/`docs:`/`refactor:`/`chore:` -> patch).
+   - Abort if `v<VERSION>` already exists locally (`git tag -l "v<VERSION>"`) or on `origin` (`git ls-remote --tags origin "refs/tags/v<VERSION>"`).
+3. **Version-File Sync Check**:
+   - Inspect repository version declarations (`package.json`, `pyproject.toml`, `cmd/*/main.go`, `README.md`, etc.) and include any needed `<VERSION>` updates in the release commit.
+4. **Draft Release Notes & Confirmation Gate**:
+   - Group commits since the last tag (or initial release) into Keep a Changelog categories (`Added`, `Changed`, `Fixed`, omitting empty sections) with human-readable bullets and **zero** AI attribution.
+   - Present a compact Release Plan (`Version`, `Title` as `v<VERSION> - <Short Title>`, `Version files`, `CHANGELOG.md` action, `Remote`, and preview notes) and **wait for explicit user confirmation** before mutating `main`, tags, or GitHub Releases.
+5. **Update/Create `CHANGELOG.md` & Tag (Sequential)**:
+   - Resolve slug cleanly via `REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)`.
+   - If `CHANGELOG.md` is absent, initialize it with the Keep a Changelog + SemVer header; otherwise prepend `## [v<VERSION>](https://github.com/<REPO>/releases/tag/v<VERSION>) - YYYY-MM-DD`.
+   - Stage `CHANGELOG.md` and any updated version files, verify `git diff --cached` has zero secrets or AI attribution, and commit: `chore(release): release v<VERSION>`.
+   - Create annotated tag: `git tag -a v<VERSION> -m "v<VERSION> - <Short Title>"`.
+6. **Push & Verify Remote Tag**:
+   - Run `git push origin main && git push origin v<VERSION>` (never `--force`).
+   - If `git push` fails due to missing credentials in the agent shell, **stop cleanly**, print `git push origin main && git push origin v<VERSION>` for the user's terminal, and resume Step 7 once confirmed.
+   - Verify the tag is on `origin` (`git ls-remote origin "refs/tags/v<VERSION>"`) before creating the GitHub Release.
+7. **Create GitHub Release (Safe Heredoc)**:
+   ```bash
+   gh release create v<VERSION> \
+     --repo "$REPO" \
+     --title "v<VERSION> - <Short Title>" \
+     --notes-file - <<'EOF'
+   <release notes markdown>
+   EOF
+   ```
+   Report the tag, title, commit SHA, `CHANGELOG.md` status, and published Release URL.
+8. **Post-Ship Backlog Handoff**:
    - Do not edit `TODO.md` during `/ship`; print any remaining open `- [ ]` items from `TODO.md` as candidates for the next `feature/<next>` branch.
 
 ## Hard Stops
-- Current branch is `main`, `master`, or non-`feature/*`
-- Dirty working tree
-- Any `--force` push or push targeting `main`/`master`
-- Failing CI checks
-- Any AI attribution in PR title, PR body, or commits
+- Dirty working tree or failing verification/CI gate
+- Local or remote tag collision (never overwrite an existing tag)
+- Missing explicit user confirmation before Stage 2 mutations
+- Any `--force` push or unverified remote tag
+- Any AI attribution in PRs, `CHANGELOG.md`, tags, commits, or release notes

@@ -72,7 +72,10 @@
       "command(gh pr list*)",
       "command(gh pr checks*)",
       "command(gh pr create*)",
-      "command(gh pr merge*)"
+      "command(gh pr merge*)",
+      "command(gh repo view*)",
+      "command(gh release create*)",
+      "command(git ls-remote *)"
     ],
     "ask": [
       "command(git commit *)",
