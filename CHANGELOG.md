@@ -5,6 +5,21 @@ All notable changes to this project will be documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.3.0](https://github.com/rommelporras/agent-config/releases/tag/v0.3.0) - 2026-12-07
+
+### Added
+- Global `/ship` (`$ship`) skill in `shared/skills/ship/SKILL.md` linked via `setup.sh` for `feature/*` PR/CI/merge workflows and SemVer/`CHANGELOG.md`/tag/GitHub Release shipping on `main`, while preserving repo-local `.agents/skills/ship/SKILL.md` precedence inside `agent-config`.
+- Global `/handoff` (`$handoff`) skill in `shared/skills/handoff/SKILL.md` plus `§7 Cross-Agent Continuity` in `shared/AGENTS.md` for session-start `HANDOFF.md`/`TODO.md` checks, live checklist updates, `<60`-line handoff snapshots, and post-merge cleanup.
+- Copy-paste Antigravity Desktop UI rules and manual sync tracker in `antigravity/docs/desktop-permissions.md`.
+
+### Changed
+- Updated `antigravity/settings/settings.json` to move non-force `main`/`master` `git push` from `deny` to `ask` (retaining `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, `+` refspecs, `git clean -f`, and `git reset --hard` in `deny`), add read-only `/handoff`/`/ship` git allow rules, and gate `gh pr create/merge` and `gh release create` under `ask`.
+- Strengthened spec, review, and security workflows across `shared/AGENTS.md`, `antigravity/.agents/rules/antigravity-workflow.md`, `design-spec`, `spec-plan-critic`, `surgical-patch`, `retro`, `go-systems-security` (`linux-fs-toctou.md`, `subprocess-git.md`), and `react-vite-ts` (`untrusted-ui-and-api.md`).
+- Deduplicated Desktop regexes from `antigravity/docs/desktop-app.md`, synced skill/doc indexes (`README.md`, `antigravity/AGENTS.md`, `antigravity/README.md`, `antigravity/docs/cheatsheet.md`, `antigravity/docs/architecture-and-safety.md`), and generalized `shared/skills/*` test discovery in `tests/test_codex_setup.py` and `antigravity/tests/test_suite.py`.
+
+### Fixed
+- Resolved `/ship` and `/handoff` permission precedence overlaps in `antigravity/settings/settings.json` and synced `allow`/`ask` documentation in `antigravity/docs/architecture-and-safety.md`.
+
 ## [v0.2.0](https://github.com/rommelporras/agent-config/releases/tag/v0.2.0) - 2026-12-03
 
 ### Added
