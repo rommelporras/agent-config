@@ -40,6 +40,8 @@ agent-config/                       ← versioned source of truth
 └── kiro/                           ← reserved for future Kiro CLI consolidation
 
 Live wiring in $HOME (managed by ./setup.sh; Linux/WSL default home):
+├── ~/.gemini/antigravity-cli/
+│   └── settings.json (0600 key-merged)             ◀── agent-config/antigravity/settings/settings.json (syncs sandbox, permissions, statusLine; preserves runtime keys)
 ├── ~/.gemini/config/
 │   ├── {agents,rules,hooks.json,mcp_config.json} ──→ agent-config/antigravity/...
 │   └── skills/<name> (9 symlinks)                 ──→ antigravity/skills/* + shared/skills/*
@@ -56,7 +58,7 @@ Live wiring in $HOME (managed by ./setup.sh; Linux/WSL default home):
 ## Quick Start
 
 ### 1. Prerequisites (Ubuntu 24.04 / 26.04 WSL & Linux)
-- **Required for `./setup.sh`**: `bash`, GNU coreutils, and `flock` (`util-linux`; `git` to clone). No Python or Node.js runtime is required to link configs.
+- **Required for `./setup.sh`**: `bash`, GNU coreutils, `flock` (`util-linux`), and `python3` (for key-level `settings.json` sync; `git` to clone). No Node.js runtime is required to link configs.
 - **Recommended tooling**:
   ```bash
   sudo apt update && sudo apt install -y git curl jq python3 shellcheck

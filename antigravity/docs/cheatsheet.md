@@ -88,15 +88,17 @@ kubectl get pods
 ## 5. Harness Maintenance
 
 ```bash
-./setup.sh --work-dir ~/work/my-project   # Register AGY_PRIMARY_WORKSPACE & refresh ~/.gemini/ links
+# Materialize .local/ configs, then link ~/.gemini/, ~/.codex/, and key-merged settings.json via root ../setup.sh
+./setup.sh --materialize-only --work-dir ~/work/my-project
+../setup.sh --dry-run                   # Preview setup without modifying disk
+../setup.sh --check                       # Check convergence (exit 2 on drift)
+../setup.sh                               # Apply idempotently (with ~/.agent-config-backup/ rollback)
 ./setup.sh --plugins                      # Install/update optional third-party plugins in ~/.gemini/config/plugins/
 ./setup.sh --validate                     # Validate JSON, command(...) permissions, scripts & bash -n
-./setup.sh --dry-run                      # Preview setup without modifying disk
-./setup.sh --no-backup --force            # Replace existing non-symlink target files without .bak copies
 ./tests/run_tests.sh                      # Run full behavioral test suite
 python3 ~/.gemini/config/skills/retro/scripts/analyze_usage.py --days 7 --format markdown  # Offline token/cache audit
 ```
 
-To trust additional directories (including paths with spaces), set colon-separated `AGY_EXTRA_TRUSTED_WORKSPACES="/path/one:/path/with spaces"` in `.env.local` and re-run `./setup.sh`.
+To trust additional directories (including paths with spaces), set colon-separated `AGY_EXTRA_TRUSTED_WORKSPACES="/path/one:/path/with spaces"` in `.env.local` and re-run `./setup.sh --materialize-only` (plus `../setup.sh` to refresh `~/.gemini/` links).
 
 See also: [Orchestration & Models](orchestration-and-models.md) · [Architecture & Safety](architecture-and-safety.md)

@@ -18,9 +18,9 @@ Antigravity CLI v1.5.12+ separates customization discovery from machine runtime 
 
 `setup.sh` resolves relative template paths into gitignored `.local/` artifacts using your clone path and `.env.local` (`AGY_PRIMARY_WORKSPACE`, colon-separated `AGY_EXTRA_TRUSTED_WORKSPACES`), filters MCP filesystem directories to existing directories on disk, creates timestamped `.bak` backups on conflicting real files/directories, and cleans up any legacy `.agents/hooks.json` symlinks:
 
-| Materialized Source | Target Symlink | Scope in External Repos |
+| Source | Target in `$HOME` | Scope in External Repos |
 |---|---|---|
-| `.local/settings.json` | `~/.gemini/antigravity-cli/settings.json` | **Global** (default `Orchestrator (Neon)`, `auto` mode, sandbox, `permissions`, `statusLine`) |
+| `settings/settings.json` | `~/.gemini/antigravity-cli/settings.json` (`0600` key-merged by root `../setup.sh`) | **Global** (syncs `enableTerminalSandbox`, `permissions`, `statusLine` with resolved `statusline.sh`; preserves `agy` runtime keys such as `model`, `orchestrator`, `trustedWorkspaces`) |
 | `.local/mcp_config.json` | `~/.gemini/config/mcp_config.json` | **Global** (`filesystem` MCP server scoped to existing registered workspaces) |
 | `.local/global-hooks.json` | `~/.gemini/config/hooks.json` | **Global** (`SessionStart` zero-copy convention discovery) |
 | `.agents/rules/` | `~/.gemini/config/rules` | **Global** ([antigravity-workflow.md](../.agents/rules/antigravity-workflow.md) + generated `shared-standards.md` from [shared/AGENTS.md](../../shared/AGENTS.md)) |

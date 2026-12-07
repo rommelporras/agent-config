@@ -66,6 +66,9 @@ SHARED_AGENTS="${REPO_ROOT}/shared/AGENTS.md"
 GENERATED_SHARED_RULE="${REPO_ROOT}/antigravity/.agents/rules/shared-standards.md"
 WORKFLOW_RULE="${REPO_ROOT}/antigravity/.agents/rules/antigravity-workflow.md"
 AGY_SKILLS_PARENT="${HOME}/.gemini/config/skills"
+AGY_CLI_DIR="${HOME}/.gemini/antigravity-cli"
+AGY_SETTINGS_SRC="${REPO_ROOT}/antigravity/settings/settings.json"
+AGY_SETTINGS_DST="${AGY_CLI_DIR}/settings.json"
 BACKUP_ROOT="${HOME}/.agent-config-backup"
 LOCK_HELD=false
 STAGED_TEMP=""
@@ -204,6 +207,7 @@ is_allowed_dir_dest() {
     "${AGY_SKILLS_PARENT}"|\
     "${CODEX_AGENTS_PARENT}"|\
     "${HOME}/.gemini/config"|\
+    "${AGY_CLI_DIR}"|\
     "${CODEX_HOME_DIR}"|\
     "${HOME}/.agents/skills")
       return 0
@@ -231,7 +235,7 @@ is_allowed_symlink_dest() {
 
 is_allowed_file_dest() {
   local dest="$1"
-  if [ "${dest}" = "${GENERATED_SHARED_RULE}" ]; then
+  if [ "${dest}" = "${GENERATED_SHARED_RULE}" ] || [ "${dest}" = "${AGY_SETTINGS_DST}" ]; then
     return 0
   fi
   local pair entry
@@ -257,7 +261,7 @@ is_allowed_staged_dest() {
     .*) ;;
     *) return 1 ;;
   esac
-  if [ "${parent}" = "$(dirname "${GENERATED_SHARED_RULE}")" ] || [ "${parent}" = "${CODEX_AGENTS_PARENT}" ]; then
+  if [ "${parent}" = "$(dirname "${GENERATED_SHARED_RULE}")" ] || [ "${parent}" = "${CODEX_AGENTS_PARENT}" ] || [ "${parent}" = "${AGY_CLI_DIR}" ]; then
     return 0
   fi
   return 1
@@ -356,7 +360,7 @@ clean_staging() (
   fi
   IFS=$'\t' read -r destination parent_id stage_id < "${bdir}/stage" || return 1
   case "${destination}" in
-    "${GENERATED_SHARED_RULE}"|"${CODEX_AGENTS_PARENT}/reviewer.toml") ;;
+    "${GENERATED_SHARED_RULE}"|"${CODEX_AGENTS_PARENT}/reviewer.toml"|"${AGY_SETTINGS_DST}") ;;
     *) echo "[ERROR] Invalid staging destination: ${destination}" >&2; return 1 ;;
   esac
   validate_managed_parent "${destination}" || return 1
@@ -694,6 +698,110 @@ EOF
   cat "${SHARED_AGENTS}"
 }
 
+classify_agy_settings() {
+  if [ ! -f "${AGY_SETTINGS_SRC}" ]; then
+    echo "SKIP"
+    return 0
+  fi
+  if [ -d "${AGY_SETTINGS_DST}" ] && [ ! -L "${AGY_SETTINGS_DST}" ]; then
+    echo "REAL_DIR"
+    return 0
+  fi
+  python3 - "${AGY_SETTINGS_SRC}" "${AGY_SETTINGS_DST}" "${REPO_ROOT}/antigravity/statusline/statusline.sh" << 'PYEOF'
+import copy
+import json
+import os
+import pathlib
+import stat
+import sys
+
+src = pathlib.Path(sys.argv[1])
+dst = pathlib.Path(sys.argv[2])
+statusline_cmd = sys.argv[3]
+owned_keys = ("enableTerminalSandbox", "permissions", "statusLine")
+
+template = json.loads(src.read_text(encoding="utf-8"))
+if not isinstance(template, dict):
+    print(f"[ERROR] Invalid JSON object in {src}", file=sys.stderr)
+    sys.exit(1)
+desired = {}
+for key in owned_keys:
+    if key in template:
+        desired[key] = copy.deepcopy(template[key])
+if isinstance(desired.get("statusLine"), dict):
+    cmd = desired["statusLine"].get("command", "")
+    if isinstance(cmd, str) and cmd.endswith("statusline.sh"):
+        desired["statusLine"]["command"] = statusline_cmd
+
+if os.path.islink(dst):
+    if dst.is_file():
+        try:
+            cur = json.loads(dst.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            print(f"[ERROR] Invalid JSON in {dst}: {exc}", file=sys.stderr)
+            sys.exit(1)
+        if not isinstance(cur, dict):
+            print(f"[ERROR] Invalid JSON object in {dst}", file=sys.stderr)
+            sys.exit(1)
+    print("NEEDS_SETTINGS_SYNC")
+    sys.exit(0)
+
+if not dst.exists():
+    print("NEEDS_SETTINGS_SYNC")
+    sys.exit(0)
+
+if not dst.is_file():
+    print("REAL_NON_FILE")
+    sys.exit(0)
+
+try:
+    cur = json.loads(dst.read_text(encoding="utf-8"))
+except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    print(f"[ERROR] Invalid JSON in {dst}: {exc}", file=sys.stderr)
+    sys.exit(1)
+if not isinstance(cur, dict):
+    print(f"[ERROR] Invalid JSON object in {dst}", file=sys.stderr)
+    sys.exit(1)
+
+mode = stat.S_IMODE(os.stat(dst).st_mode)
+if mode == 0o600 and all(cur.get(k) == v for k, v in desired.items()):
+    print("OK_SETTINGS")
+else:
+    print("NEEDS_SETTINGS_SYNC")
+PYEOF
+}
+
+render_agy_settings() {
+  local existing_src="${1:-}"
+  python3 - "${AGY_SETTINGS_SRC}" "${existing_src}" "${REPO_ROOT}/antigravity/statusline/statusline.sh" << 'PYEOF'
+import copy
+import json
+import pathlib
+import sys
+
+src = pathlib.Path(sys.argv[1])
+existing_arg = sys.argv[2]
+statusline_cmd = sys.argv[3]
+owned_keys = ("enableTerminalSandbox", "permissions", "statusLine")
+
+template = json.loads(src.read_text(encoding="utf-8"))
+if existing_arg and pathlib.Path(existing_arg).is_file():
+    merged = json.loads(pathlib.Path(existing_arg).read_text(encoding="utf-8"))
+else:
+    merged = copy.deepcopy(template)
+
+for key in owned_keys:
+    if key in template:
+        merged[key] = copy.deepcopy(template[key])
+if isinstance(merged.get("statusLine"), dict):
+    cmd = merged["statusLine"].get("command", "")
+    if isinstance(cmd, str) and cmd.endswith("statusline.sh"):
+        merged["statusLine"]["command"] = statusline_cmd
+
+sys.stdout.write(json.dumps(merged, indent=2) + "\n")
+PYEOF
+}
+
 echo "[PREFLIGHT] Validating sources and canonical paths..."
 validate_codex_home "${CODEX_HOME_DIR}"
 # Managed parent symlinks are relocated as leaves. Their own ancestors must be stable.
@@ -849,6 +957,36 @@ else
   echo "  ${GENERATED_SHARED_RULE} : UP_TO_DATE"
 fi
 
+AGY_SETTINGS_STATUS="SKIP"
+if [ -e "${AGY_SETTINGS_SRC}" ] || [ -L "${AGY_SETTINGS_SRC}" ]; then
+  if [ ! -f "${AGY_SETTINGS_SRC}" ] || [ -L "${AGY_SETTINGS_SRC}" ]; then
+    echo "[ABORT] Expected regular file for Antigravity settings template: ${AGY_SETTINGS_SRC}" >&2
+    exit 1
+  fi
+  check_not_forbidden "${AGY_SETTINGS_SRC}" "source"
+  validate_managed_parent "${AGY_SETTINGS_DST}"
+  check_not_forbidden "${AGY_CLI_DIR}" "destination parent"
+  AGY_CLI_PARENT_STATUS="$(classify_dir_parent "${AGY_CLI_DIR}")"
+  if [ "${AGY_CLI_PARENT_STATUS}" = "REAL_FILE" ]; then
+    printf '  %-52s : %s\n' "${AGY_CLI_DIR} (parent dir)" "${AGY_CLI_PARENT_STATUS}"
+    echo "[CONFLICT] ${AGY_CLI_DIR} is a regular file." >&2
+    CONFLICTS=$((CONFLICTS + 1))
+  else
+    AGY_SETTINGS_STATUS="$(classify_agy_settings)"
+    printf '  %-52s : %s\n' "${AGY_SETTINGS_DST}" "${AGY_SETTINGS_STATUS}"
+    case "${AGY_SETTINGS_STATUS}" in
+      OK_SETTINGS|SKIP) ;;
+      REAL_DIR|REAL_NON_FILE)
+        echo "[CONFLICT] Unexpected non-file at settings destination: ${AGY_SETTINGS_DST}" >&2
+        CONFLICTS=$((CONFLICTS + 1))
+        ;;
+      *)
+        NEEDS_WORK=$((NEEDS_WORK + 1))
+        ;;
+    esac
+  fi
+fi
+
 if [ "${CONFLICTS}" -gt 0 ]; then
   echo "[ABORT] ${CONFLICTS} conflict(s) detected during preflight. No changes made." >&2
   exit 1
@@ -931,6 +1069,30 @@ if [ "${RULE_UP_TO_DATE}" = false ]; then
   mv -T "${STAGED_TEMP}" "${GENERATED_SHARED_RULE}"
   clean_staging "${BACKUP_DIR}"
   echo "[GENERATE] ${GENERATED_SHARED_RULE}"
+fi
+
+if [ "${AGY_SETTINGS_STATUS}" = "NEEDS_SETTINGS_SYNC" ]; then
+  if [ ! -d "${AGY_CLI_DIR}" ]; then
+    printf 'CREATED_DIR\t%s\t\tagy-cli-dir\n' "${AGY_CLI_DIR}" >> "${MANIFEST}"
+    mkdir -p "${AGY_CLI_DIR}"
+    echo "[MKDIR] ${AGY_CLI_DIR}"
+  fi
+  existing_settings_src=""
+  if [ -L "${AGY_SETTINGS_DST}" ]; then
+    existing_settings_src="$(readlink -f -- "${AGY_SETTINGS_DST}" 2>/dev/null || true)"
+    relocate_existing "${AGY_SETTINGS_DST}"
+  elif [ -e "${AGY_SETTINGS_DST}" ]; then
+    relocate_existing "${AGY_SETTINGS_DST}"
+    existing_settings_src="${ITEMS_DIR}/${BACKUP_SEQ}_$(basename "${AGY_SETTINGS_DST}")"
+  fi
+  begin_staging "${AGY_SETTINGS_DST}"
+  render_agy_settings "${existing_settings_src}" > "${STAGED_TEMP}"
+  chmod 0600 "${STAGED_TEMP}"
+  settings_hash="$(sha256sum "${STAGED_TEMP}" | awk '{print $1}')"
+  printf 'GENERATED_FILE\t%s\t%s\tsha256:%s:mode:600\n' "${AGY_SETTINGS_DST}" "${AGY_SETTINGS_SRC}" "${settings_hash}" >> "${MANIFEST}"
+  mv -T "${STAGED_TEMP}" "${AGY_SETTINGS_DST}"
+  clean_staging "${BACKUP_DIR}"
+  echo "[SYNC] ${AGY_SETTINGS_DST}"
 fi
 
 if [ "${SKILLS_PARENT_STATUS}" = "WRONG_SYMLINK" ]; then
