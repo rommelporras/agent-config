@@ -5,6 +5,15 @@ All notable changes to this project will be documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.3.1](https://github.com/rommelporras/agent-config/releases/tag/v0.3.1) - 2026-12-07
+
+### Added
+- Key-level merge in `setup.sh` for `~/.gemini/antigravity-cli/settings.json` (`0600`), syncing `enableTerminalSandbox`, `permissions`, and `statusLine` (with `command` resolved to `antigravity/statusline/statusline.sh`) while preserving `agy` runtime keys (`model`, `orchestrator`, `trustedWorkspaces`) with `--check`/`--dry-run`, preflight, and rollback support.
+- Regression suite in `tests/test_antigravity_settings.py` covering fresh seeding, runtime-key preservation, relative/absolute symlink replacement, `0644` mode drift + rollback, invalid/non-dict JSON rejection, FIFO detection, and parent-file conflicts.
+
+### Changed
+- Updated `README.md`, `antigravity/AGENTS.md`, `antigravity/docs/architecture-and-safety.md`, and `antigravity/docs/cheatsheet.md` to document the `python3` prerequisite, `0600` key-merged `settings.json` wiring, and `../setup.sh` monorepo commands.
+
 ## [v0.3.0](https://github.com/rommelporras/agent-config/releases/tag/v0.3.0) - 2026-12-07
 
 ### Added
