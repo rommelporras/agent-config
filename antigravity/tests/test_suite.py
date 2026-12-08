@@ -846,6 +846,8 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/linux-fs-toctou.md",
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/subprocess-git.md",
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/http-loopback-security.md",
+            MONOREPO_ROOT / "shared" / "skills" / "python-systems-sre/references/aws-and-io-safety.md",
+            MONOREPO_ROOT / "shared" / "skills" / "python-systems-sre/references/fastapi-loopback-ui.md",
             PROJECT_ROOT / "skills" / "react-vite-ts/references/untrusted-ui-and-api.md",
             PROJECT_ROOT / "skills" / "react-vite-ts/references/devtool-ux-and-a11y.md",
         ):
@@ -869,6 +871,8 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             + sorted((PROJECT_ROOT / ".agents" / "agents").glob("*.md"))
             + sorted((PROJECT_ROOT / "skills").glob("*/SKILL.md"))
             + sorted((PROJECT_ROOT / "skills").glob("*/references/*.md"))
+            + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/SKILL.md"))
+            + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/references/*.md"))
         )
         for md_path in md_files:
             text = md_path.read_text(encoding="utf-8")
@@ -904,8 +908,21 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertNotIn(".agents/hooks.json", tracked_paths)
         self.assertNotIn(".agents/mcp_config.json", tracked_paths)
 
-        for rel in sorted(tracked_paths):
-            p = PROJECT_ROOT / rel
+        shared_tracked = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "shared"],
+            cwd=MONOREPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        scan_targets = [
+            (PROJECT_ROOT, rel) for rel in sorted(tracked_paths)
+        ] + [
+            (MONOREPO_ROOT, rel) for rel in sorted(shared_tracked.stdout.splitlines())
+        ]
+        for base_dir, rel in scan_targets:
+            p = base_dir / rel
             if p.is_symlink():
                 content = os.readlink(p)
             elif p.is_file():

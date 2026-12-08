@@ -9,6 +9,7 @@ Run the matching gates for every stack touched by a change. Never silently skip 
   - `ruff check` (without `--fix` during read-only reviews)
   - `ruff format --check`
   - `mypy`
+  - `pytest -q --tb=short`
   - `bandit`
 
 ## Bash

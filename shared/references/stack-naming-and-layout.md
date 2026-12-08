@@ -19,7 +19,7 @@ Use this reference during planning and semantic code reviews. Treat `~300` lines
 ## Language & Framework Idioms
 
 ### Python 3.12+
-- **Identifiers**: `snake_case` modules, functions, variables; `PascalCase` classes; `UPPER_SNAKE_CASE` module constants.
+- **Identifiers**: `snake_case` modules, functions, variables (no `kebab-case.py` inside packages); `PascalCase` classes; `UPPER_SNAKE_CASE` module constants.
 - **Layout**: Group by domain capability (`manifest.py`, `secret_scan.py`) rather than `utils.py`. Keep `main()` / CLI parsing thin and separate from pure domain logic.
 
 ### Go 1.24+

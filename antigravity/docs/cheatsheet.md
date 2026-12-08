@@ -35,6 +35,7 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | `upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer` | Persisted-data/upgrade, lock/limit/async, or boundary changes | Subagent-only (`mainAgent: false`, `inherit`, `sandbox`) specialist reviewers running isolated temp-dir fixtures. |
 | `milestone-signoff` (`/milestone-signoff`) | Before review handoffs or release signoff | Pins candidate SHA/diff, runs repo baseline + independent checks, records `[runtime]`/`[code inspection]` table & handoff prompt. |
 | `go-systems-security` | Go systems, CLI, `net/http`, FS/Git confinement | Enforces `openat`/`statfs` FD-bound checks, locking, offline Git bounds & loopback HTTP isolation. |
+| `python-systems-sre` | Python 3.12+ CLI, AWS/cloud SRE, standalone scripts, localhost FastAPI | Enforces `uv`-only packaging, headless core boundaries, `ruff`/`mypy`, Boto3/SSO resilience & loopback UI guards. |
 | `react-vite-ts` | React 19 + TypeScript + Vite SPA work | Enforces untrusted Markdown/diff safety, runtime API guards, devtool UX, a11y & compiled-bundle Playwright checks. |
 | `design-spec` skill | Authoring a saved design spec / RFC | Enforces a no-code gate, 3-assumption stress test, spec skeleton & `code-auditor` check. |
 | `commit` skill | When explicitly ready to commit | Matches repo commit conventions first, scans secrets/attribution, runs gates & writes commit bodies. |
