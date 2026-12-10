@@ -77,7 +77,7 @@ agent-config/antigravity/
 │   ├── mcp_config.json                  # Path-agnostic filesystem MCP server template
 │   └── mcp_config.example.json          # Pinned MCP server example for root ../setup.sh
 ├── settings/settings.json               # Orchestrator (Neon), auto mode, sandbox, Deny > Ask > Allow
-├── skills/                              # Dedicated AGY skills (+ ../shared/skills/*: go-systems-security, handoff, python-systems-sre, ship)
+├── skills/                              # Dedicated AGY skills (+ ../shared/skills/*: go-systems-security, handoff, no-comments, python-systems-sre, ship)
 │   ├── commit/SKILL.md                  # Repo-convention-first commit, secret/test gate & body rules
 │   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec verification
 │   ├── in-your-own-words/SKILL.md       # Explicit /in-your-own-words goal restatement skill

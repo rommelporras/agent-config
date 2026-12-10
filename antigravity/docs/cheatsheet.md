@@ -34,6 +34,7 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | `code-auditor` | Before finishing `>= 3`-file or risky changes | Read-only `pro` agent (`sandbox`) for diff audits, linters, tests & Spec Review. |
 | `upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer` | Persisted-data/upgrade, lock/limit/async, or boundary changes | Subagent-only (`mainAgent: false`, `inherit`, `sandbox`) specialist reviewers running isolated temp-dir fixtures. |
 | `milestone-signoff` (`/milestone-signoff`) | Before review handoffs or release signoff | Pins candidate SHA/diff, runs repo baseline + independent checks, records `[runtime]`/`[code inspection]` table & handoff prompt. |
+| `no-comments` (`/no-comments`) | Post-refactor or comment/suppression cleanup | Audits comments and lint/type suppressions (`KILL`, `FIX ROOT`, `ENCODE & DELETE`, `KEEP`) with before/after verification gates. |
 | `go-systems-security` | Go systems, CLI, `net/http`, FS/Git confinement | Enforces `openat`/`statfs` FD-bound checks, locking, offline Git bounds & loopback HTTP isolation. |
 | `python-systems-sre` | Python 3.12+ CLI, AWS/cloud SRE, standalone scripts, localhost FastAPI | Enforces `uv`-only packaging, headless core boundaries, `ruff`/`mypy`, Boto3/SSO resilience & loopback UI guards. |
 | `react-vite-ts` | React 19 + TypeScript + Vite SPA work | Enforces untrusted Markdown/diff safety, runtime API guards, devtool UX, a11y & compiled-bundle Playwright checks. |

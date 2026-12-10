@@ -32,7 +32,7 @@ agent-config/                       ← versioned source of truth
 ├── shared/
 │   ├── AGENTS.md                   ← concise global engineering, naming, comment & security rules
 │   ├── references/                 ← on-demand naming/layout & per-language verification gates
-│   └── skills/                   ← shared skills (`go-systems-security`, `handoff`, `python-systems-sre`, `ship`)
+│   └── skills/                   ← shared skills (`go-systems-security`, `handoff`, `no-comments`, `python-systems-sre`, `ship`)
 ├── antigravity/                    ← Antigravity rules, agents, hooks, MCP templates & 6 skills
 ├── codex/                          ← Codex AGENTS.md symlink, 6 dedicated skills & reviewer role
 ├── tests/                          ← root installer & Codex wiring test suite
@@ -44,11 +44,11 @@ Live wiring in $HOME (managed by ./setup.sh; Linux/WSL default home):
 │   └── settings.json (0600 key-merged)             ◀── agent-config/antigravity/settings/settings.json (syncs sandbox, permissions, statusLine; preserves runtime keys)
 ├── ~/.gemini/config/
 │   ├── {agents,rules,hooks.json,mcp_config.json} ──→ agent-config/antigravity/...
-│   └── skills/<name> (10 symlinks)                ──→ antigravity/skills/* + shared/skills/*
+│   └── skills/<name> (11 symlinks)                ──→ antigravity/skills/* + shared/skills/*
 ├── $CODEX_HOME/ (default ~/.codex/)
 │   ├── AGENTS.md                                  ──→ agent-config/codex/AGENTS.md → shared/AGENTS.md
 │   └── agents/reviewer.toml (0644 copy)           ◀── agent-config/codex/agents/reviewer.toml
-└── ~/.agents/skills/<name> (10 symlinks)          ──→ codex/skills/* + shared/skills/*
+└── ~/.agents/skills/<name> (11 symlinks)          ──→ codex/skills/* + shared/skills/*
 ```
 
 > `~/.codex/agents/*.toml` are installed as regular `0644` file copies rather than symlinks because Codex (`>= 0.149`) rejects symlinked role files. Re-run `./setup.sh` after editing `codex/agents/reviewer.toml` (or run `./setup.sh --check` to detect drift).
@@ -92,8 +92,8 @@ cd ~/personal/agent-config
 
 | Harness | Managed Skills | Agents / Model Tiering |
 |---|---|---|
-| **Antigravity** (`~/.gemini/config/skills/`) | `commit`, `design-spec`, `go-systems-security`, `handoff`, `in-your-own-words`, `milestone-signoff`, `python-systems-sre`, `react-vite-ts`, `retro`, `ship` | `Orchestrator (Neon)` default, `Argon` for deep refactors/audits; read-only `code-auditor` & specialist reviewers |
-| **Codex** (`~/.agents/skills/` & `$CODEX_HOME/agents/`) | `go-systems-security`, `handoff`, `investigate-first`, `migration`, `python-systems-sre`, `safe-refactor`, `semantic-review-refactor`, `ship`, `spec-plan-critic`, `surgical-patch` | `reviewer` (`gpt-6.2-astra`, `medium`; inherits parent sandbox — use a read-only parent session when enforcement is required); built-in `explorer` & `worker` handle lookups/edits |
+| **Antigravity** (`~/.gemini/config/skills/`) | `commit`, `design-spec`, `go-systems-security`, `handoff`, `in-your-own-words`, `milestone-signoff`, `no-comments`, `python-systems-sre`, `react-vite-ts`, `retro`, `ship` | `Orchestrator (Neon)` default, `Argon` for deep refactors/audits; read-only `code-auditor` & specialist reviewers |
+| **Codex** (`~/.agents/skills/` & `$CODEX_HOME/agents/`) | `go-systems-security`, `handoff`, `investigate-first`, `migration`, `no-comments`, `python-systems-sre`, `safe-refactor`, `semantic-review-refactor`, `ship`, `spec-plan-critic`, `surgical-patch` | `reviewer` (`gpt-6.2-astra`, `medium`; inherits parent sandbox — use a read-only parent session when enforcement is required); built-in `explorer` & `worker` handle lookups/edits |
 
 ---
 
