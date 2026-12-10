@@ -21,3 +21,4 @@ trigger: always_on
 ## 3. Sandbox & Learning Nudge
 - Operate inside `"enableTerminalSandbox": true` (`--sandbox`, `"agentMode": "auto"` default; blocks `~/.config`, `~/.git-credentials`, `~/.docker`, `~/.kube`, and `~/_netrc` reads by default) and respect `Deny > Ask > Allow`.
 - Append a 1-line `/learn` (single fix) or `retro` skill (session audit) nudge ONLY after a user correction or `>= 2` retries/permission blocks on the same issue; stay silent when clean and never auto-edit config files.
+- When the user approves a `/learn` or `retro` proposal targeting `agent-config`, apply edits in its symlink-source repo, run its verification suites (`./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`), and commit directly to `main` via the `commit` skill (never auto-push).

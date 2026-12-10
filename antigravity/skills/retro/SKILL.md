@@ -33,4 +33,4 @@ Analyze how this session (or a recent transcript) ran against your Antigravity C
 ## 4. Output & Execution
 1. Present a concise ranked summary (`Target` · `Observed` · `Root Cause` · `Proposed Change`).
 2. Remind the user that single immediate corrections can also be captured interactively with `/learn`.
-3. Only if the user approves specific items, apply minimal edits to the config repository and verify there with `./setup.sh --validate` and `./tests/run_tests.sh`.
+3. Only if the user approves specific items, apply minimal edits to the config repository, verify with `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, and commit directly to `main` via the `commit` skill (never auto-push).
