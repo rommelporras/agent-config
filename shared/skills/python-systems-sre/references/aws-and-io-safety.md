@@ -6,6 +6,7 @@ Load this reference when writing or reviewing AWS SDK (`boto3`/`botocore`), HTTP
 
 - Pass a shared `botocore.config.Config(connect_timeout=10, read_timeout=30, retries={"max_attempts": 3, "mode": "standard"})` across all client and resource factories.
 - Install and type-check `boto3-stubs[...]` extras for every instantiated AWS service client so `mypy` catches invalid parameters and response field assumptions.
+- Follow pagination (`nextToken` / paginators) on every `list_*` call and chunk `describe_*` inputs to AWS batch limits (e.g., 100 tasks for `ecs.describe_tasks`, 10 services for `ecs.describe_services`).
 - Never log raw credentials, session tokens, or unredacted environment dictionaries.
 
 ## AWS SSO Ergonomics
@@ -26,3 +27,6 @@ Load this reference when writing or reviewing AWS SDK (`boto3`/`botocore`), HTTP
 - Guard interactive confirmation prompts (`input(...)`) against non-TTY `stdin` (`sys.stdin.isatty()`) and handle both `EOFError` and `KeyboardInterrupt` cleanly.
 - Support `--dry-run` on mutating operations so operators can preview planned changes without side effects.
 - Always exit non-zero (`sys.exit(1)`) when any batch item fails or trips a circuit breaker—never mask partial failures with exit code `0`.
+- Guard **every** mutating API call (and any pre-mutation logging/lookup boundary) with a centralized cancellation (`stop_event`) check, and restore any temporary state (e.g., scale-up) before exiting on cancellation.
+- Treat failed state-restoration / rollback calls as run failures (non-zero exit, halt further mutations)—never log-and-continue as success.
+- When confining CLI file inputs to a workspace directory, reject absolute paths (`Path.is_absolute()`) in addition to checking `resolve().is_relative_to(root)`, and keep caller-supplied relative paths unmutated in logged/echoed output to avoid leaking local checkout paths.
