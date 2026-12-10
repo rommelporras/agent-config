@@ -23,16 +23,17 @@ Every comment costs context tokens on every future read and rots silently unless
    - **`KILL` (Delete Immediately)**:
      - Section banners (`# === Helpers ===`), step-by-step narration of self-describing code, commented-out code, comments restating types/names, and PR/review-history diaries (history belongs in `git log`, not source).
      - If unclear code needed narration, rename the identifier or extract a clear helper instead of keeping the comment.
+     - For mixed code+comment lines, verify with a tokenizer/scan and explicitly mark entries `(inline)` so only the trailing `# ...` token is stripped and the executable statement is never deleted.
    - **`FIX ROOT & REMOVE SUPPRESSION`**:
      - Audit every `# type: ignore`, `# noqa`, `# nosec`, `// nolint`, `@ts-ignore`, `eslint-disable`, and `# shellcheck disable`.
-     - Fix the underlying type/lint defect and delete the suppression. Keep a suppression only with a narrow rule code and a 1-phrase external-constraint proof.
+     - Fix the underlying type/lint defect and delete the suppression (e.g., eliminate `SC2088` on literal `~/` shell test fixtures with `TILDE="~"`). Keep a suppression only with a narrow rule code and a 1-phrase external-constraint proof.
    - **`ENCODE & DELETE` (Internal Constraints)**:
      - When a comment warns `"IMPORTANT"`, `"do not remove"`, or `"must match X"`, trace callers and `git log -S` to verify whether the invariant still holds.
      - Add or offer the cheapest automated enforcement (type signature, assertion, unit test, or lint check); once encoded and passing, delete the prose crutch.
      - Never delete a true safety, TOCTOU, or ordering invariant *before* its automated check exists; if encoding is out of scope, leave it intact and report it open.
    - **`KEEP` (Protected & External Physics Only)**:
-     - Shebangs, PEP 723 `# /// script` headers, behavior-changing compiler/generator directives (e.g., `//go:build`, `//go:generate`, `//go:embed`—not lint/type suppressions, which follow `FIX ROOT`), and required public API docstrings/`go doc` summaries (trimmed of filler).
-     - 1–2 line notes on external constraints we cannot change: hardware/OS/TOCTOU hazards, upstream cloud API quirks or limits, and RFC/protocol edge cases.
+     - Shebangs, legal copyright headers, PEP 723 `# /// script` headers, behavior-changing compiler/generator directives (e.g., `//go:build`, `//go:generate`, `//go:embed`, `# shellcheck source=...`—not lint/type suppressions, which follow `FIX ROOT`), and required public API docstrings/`go doc` summaries (trimmed of filler).
+     - 1–2 line notes on external constraints we cannot change: hardware/OS/TOCTOU hazards, upstream cloud/CLI hook contracts (e.g., STDOUT injection and exit-code semantics), API quirks/limits, and RFC/protocol edge cases.
 3. **Post-Edit Verification**: Re-run the stack's non-destructive test and lint gates after all edits.
 
 ## Report Format

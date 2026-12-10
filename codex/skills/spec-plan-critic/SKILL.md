@@ -16,6 +16,8 @@ Strictly **read-only** by default. Do not edit code or plan files unless the use
 2. **Naming, Comments & Layout Semantics**: Check planned identifiers, boolean/function grammar, and module boundaries against [stack-naming-and-layout.md](references/stack-naming-and-layout.md). Flag unowned dumping grounds (`utils.*`, `helpers.*`, `common.*`, `misc.*`) and opaque names, and verify planned refactors or deletions include updating or deleting affected comments and docs in the same change.
 3. **Safe Task Ordering**: Verify tasks sequence cleanly (`types/schema -> core logic -> UI` or contract -> implementation -> wiring -> verification) with each intermediate step buildable.
 4. **Explicit Verification Criteria**: Verify every task names concrete, non-destructive verification gates matching [stack-verification-gates.md](references/stack-verification-gates.md) rather than vague "test it" steps.
+   - **Audit gate commands for false passes and error masking:** flag `bash -n *.sh` (checks only the first file), `! grep` / `xargs grep` (masks errors or maps exit `1` to `123`; prefer `git grep --cached` requiring `rc == 1`), unguarded `for` loops without `set -euo pipefail`, unslurped `jq -e` across multiple files/documents (prefer `jq -se` with `length == 1`), and aggregate test-count floors on refactors (prefer normalized pytest node-ID + skip-outcome diffs with direct exit-status capture).
+   - **Phased gates:** distinguish pre-existing baseline failures deferred to a later phase from active phase gates so intermediate commits have an executable green check.
 5. **Scope & Speculative Abstractions**: Flag unrequested config flags, premature interfaces/wrappers, or features not tied to acceptance criteria.
 
 ## Peer Dialogue & Convergence
