@@ -10,7 +10,7 @@ description: >-
 
 ## Packaging & Layout (`uv` Only)
 
-- Manage projects with `pyproject.toml` and `uv.lock` (`uv sync`, `uv run`; `uv tool install -e .` for global CLI ergonomics). Never use raw `pip` or `--break-system-packages`.
+- Manage projects with `pyproject.toml` (`requires-python = ">=3.12"`, dev tools under `[dependency-groups] dev`) and committed `uv.lock` (`uv sync --frozen --dev`, `uv run --frozen`, or `--no-sync` when `.venv` must not be modified; `uv tool install -e .` for global CLI ergonomics). Never use raw `pip` or `--break-system-packages`.
 - Use PEP 723 inline metadata (`#!/usr/bin/env -S uv run --script` + `# /// script` dependencies block) for standalone single-file operational scripts.
 - Use PEP 8 `snake_case` for all importable modules and packages. Ban `kebab-case.py` files inside packages, `importlib.util.spec_from_file_location` test loaders, and `sys.path.insert` hacks.
 
