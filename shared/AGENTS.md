@@ -33,7 +33,7 @@
   - **kubectl**: `get`, `describe`, `logs`, `top`, `explain`, `diff` only (never `apply`, `create`, `delete`, `edit`, `patch`, `scale`, `exec`, `drain`, `cordon`, `uncordon`, `taint`, `run`, `cp`, `set`, `label`, `annotate`, `replace`, `expose`, `autoscale`, `debug`, `rollout restart/undo/pause/resume`).
   - **AWS CLI**: Read-only `describe-*`, `list-*`, `get-*` only—excluding secret reads (`secretsmanager get-secret-value`, `ssm get-parameter*`, `ecr get-login-password`). Never `create-*`, `delete-*`, `update-*`, `put-*`, `modify-*`, `terminate-*`, `start-*`, `stop-*`, `run-*`, `invoke`, `register-*`, `deregister-*`, `enable-*`, `disable-*`, `attach-*`, `detach-*`, `tag-*`, `untag-*`, `s3 rm/rb/mb/cp/mv/sync`, or `cloudformation deploy`.
 - **Feature branches:** Use `feature/<name>` for feature work.
-- **Git safety**: Direct commits to `main` or `master` require explicit approval. Small changes in `agent-config` are approved for direct commits to `main`. Never `git reset --hard`, never force-push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`), never auto-push (explicit `/ship` authorizes pushing the current `feature/*` branch and opening/merging its PR), and never include AI attribution in commits, code, or docs. For all non-trivial commits—including multi-slice implementation plans—use the detailed `commit` skill (`why` / `what` / verification body) and never use `caveman-commit` one-liners.
+- **Git safety**: Direct commits to `main` or `master` require explicit approval. Small changes in `agent-config` are approved for direct commits to `main`. Never `git reset --hard`, never force-push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`), never auto-push, never suggest or prompt to push or open a PR/MR unless the user asks (explicit `/ship` authorizes pushing the current `feature/*` branch and opening/merging its PR), and never include AI attribution in commits, code, or docs. For all non-trivial commits—including multi-slice implementation plans—use the detailed `commit` skill (`why` / `what` / verification body) and never use `caveman-commit` one-liners.
 
 ## 6. On-Demand Stack References
 - Naming & module layout idioms: `~/.agents/skills/spec-plan-critic/references/stack-naming-and-layout.md`
@@ -42,5 +42,5 @@
 
 ## 7. Cross-Agent Continuity
 - **Session start**: Check `git status -sb`, `HANDOFF.md` (if present), and any active `TODO.md`, spec, or plan before proposing or redoing work.
-- **During work**: Update completed checkboxes in `TODO.md` (or the active plan) as each step finishes so disk state stays accurate if a quota limit hits mid-task.
+- **During work**: Update completed checkboxes in `TODO.md` (or the active plan) only after the step's static assertions and required live/negative controls actually pass at the enforced boundary (never count a prompt self-refusal as a policy deny).
 - **Cleanup**: Delete `HANDOFF.md` once its task is merged or superseded.
