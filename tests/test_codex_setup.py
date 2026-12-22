@@ -52,9 +52,13 @@ class InstallerFixture(unittest.TestCase):
         (antigravity / ".agents/rules/antigravity-workflow.md").touch()
         for filename in ("global-hooks.json", "mcp_config.json"):
             (antigravity / ".local" / filename).write_text("{}\n")
-        for name in ("commit", "design-spec", "milestone-signoff", "react-vite-ts",
-                     "retro", "in-your-own-words"):
+        for name in ("commit", "milestone-signoff", "react-vite-ts", "retro", "in-your-own-words"):
             (antigravity / "skills" / name).mkdir(parents=True)
+        shutil.copytree(
+            REPO_ROOT / "antigravity/skills/design-spec",
+            antigravity / "skills/design-spec",
+            symlinks=True,
+        )
 
     def run_setup(self, *arguments, env_overrides=None):
         env = {"HOME": str(self.home), "PATH": os.environ["PATH"]}
@@ -79,6 +83,18 @@ class InstallerFixture(unittest.TestCase):
 
 
 class TestCodexConfigOwnership(InstallerFixture):
+    def test_installed_review_skills_share_gate_reference(self):
+        self.assert_success()
+        expected = self.checkout / "shared/references/spec-plan-gate.md"
+        for skill_path in (
+            ".agents/skills/spec-plan-critic",
+            ".gemini/config/skills/design-spec",
+        ):
+            with self.subTest(skill_path=skill_path):
+                reference = self.home / skill_path / "references/spec-plan-gate.md"
+                self.assertTrue(reference.is_file(), f"Missing installed reference: {reference}")
+                self.assertEqual(reference.resolve(strict=True), expected)
+
     def test_fresh_home_needs_no_config(self):
         self.assert_success("--dry-run")
         self.assertEqual(list(self.home.iterdir()), [])

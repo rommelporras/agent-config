@@ -32,6 +32,8 @@ Before presenting any proposal, internally stress-test 3 key assumptions:
 Lead with **one** recommended design and the single deciding fact instead of an open menu. Offer alternatives only when a genuine trade-off depends strictly on user priorities. Decompose multi-subsystem requests into distinct failure modes and scope only what existing rules and tools do not already cover.
 
 ## 5. Convergence & Spec Verification
+Use the shared [Spec and Plan Gate](references/spec-plan-gate.md) when recording decisions, consolidating reviews, or handing a spec into implementation planning.
+
 When formalizing a spec:
 1. Run a doc-enumeration ripple check (identify any `README`, index, or steering docs that must update alongside the change).
 2. Write the spec using the repo's existing spec path convention if one exists (`docs/specs/`, `docs/rfcs/`, `specs/`), defaulting to `docs/specs/YYYY-MM-DD-<topic>/spec.md` (confirm the path with the user first if no spec directory exists yet), strictly inside the active workspace.

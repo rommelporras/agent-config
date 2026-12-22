@@ -12,6 +12,8 @@ Strictly **read-only** by default. Do not edit code or plan files unless the use
 
 ## Audit Checklist
 
+For spec and plan review, use the shared [Spec and Plan Gate](references/spec-plan-gate.md) to check decision evidence, acceptance-criterion coverage, and read-only probe limits.
+
 1. **Edge Cases & Invariants**: Identify missing failure modes, boundary conditions (`limit+1`, empty/upstream failures), security/confinement gaps, and upgrade or concurrency ordering risks.
 2. **Naming, Comments & Layout Semantics**: Check planned identifiers, boolean/function grammar, and module boundaries against [stack-naming-and-layout.md](references/stack-naming-and-layout.md). Flag unowned dumping grounds (`utils.*`, `helpers.*`, `common.*`, `misc.*`) and opaque names, and verify planned refactors or deletions include updating or deleting affected comments and docs in the same change.
    - When changing repo conventions (naming, docstrings, tooling), check companion steering/linter configs so automated reviewers do not flag compliant changes.
