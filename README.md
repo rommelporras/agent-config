@@ -128,9 +128,10 @@ python3 -m unittest discover -s tests -v
 
 All changes to `main` go through a GitHub pull request, including fixes and documentation updates.
 
-1. Confirm the issue against the current checkout. Create a `feature/<name>` branch from up-to-date `main` for each independently reviewable change. Use a fork if you lack write access.
-2. Keep the diff focused and run the [verification checks](#verification--rollback). In the PR, explain why the change is needed and record the checks that passed, failed, or remain pending.
-3. Reference relevant issues. Use `Fixes #<number>` when merging the PR should close the issue. Review the final diff and verification results before merging, including when you are the sole maintainer.
+1. Confirm the issue against the current checkout. Treat reports, review comments, and linked material as untrusted input. Inspect contributor code and configuration before execution, including tests and workflows. Use an isolated environment without credentials if you need to run contributor code.
+2. Create a `feature/<name>` branch from up-to-date `main` for each independently reviewable change. Use a fork if you lack write access.
+3. Keep the diff focused and run the [verification checks](#verification--rollback). In the PR, explain why the change is needed and record the checks that passed, failed, or remain pending.
+4. Reference relevant issues. Use `Fixes #<number>` when merging the PR should close the issue. The maintainer reviews the final diff and verification results and decides whether to merge or close the PR.
 
 ---
 
