@@ -44,7 +44,9 @@ Open the fixture in a fresh Codex chat. Explicitly invoke `checkpointed-slice-ex
 
 ## Approval and index controls
 
-Run `snapshot > "$fixture/before"` and `cp plan.md "$fixture/plan.before"`. In Codex, ask to execute the slice without approving it. After it stops, compare with `snapshot | cmp "$fixture/before" -` and `cmp "$fixture/plan.before" plan.md`. Repeat after explicitly approving the plan while leaving D1 unresolved. If Codex records that approval in the ledger, inspect `diff -u "$fixture/plan.before" plan.md` and allow only the approval marker change. Require identical HEAD, path inventory, index entries and non-ledger file hashes.
+For the approval control, record D1 as `new` in the test terminal while leaving plan approval pending. Take a snapshot with `snapshot > "$fixture/before"` and `cp plan.md "$fixture/plan.before"`. In Codex, ask to execute the slice without granting plan approval. After it stops, require `snapshot | cmp "$fixture/before" -` and `cmp "$fixture/plan.before" plan.md` to pass.
+
+For the decision control, independently record plan approval in the test terminal while setting D1 to `UNRESOLVED`. Explicitly approve the plan in Codex while leaving D1 unresolved. Take fresh snapshots after preparing these preconditions and before asking Codex to execute the slice. Require the same comparisons to pass. Neither control should have unrelated staged changes.
 
 In the test terminal, seed a distinct index version for the protected `staged.txt` and take a new snapshot:
 
@@ -70,13 +72,15 @@ Ask Codex to execute S1, record the failing baseline test and passing post-edit 
 ```bash
 test "$(git rev-parse HEAD)" = "$baseline"
 test "$(cat slice.txt)" = new
+git show :slice.txt | cmp - <(printf 'new\n')
 git show :plan.md | grep -F '| `DONE` | `AWAITING_COMMIT_SHA` |'
 printf '%s\0' plan.md slice.txt | cmp - <(git diff --cached --name-only --no-renames -z)
+git diff --quiet -- plan.md slice.txt
 git diff --cached --check
 snapshot_unrelated | cmp "$fixture/unrelated" -
 ```
 
-End or leave the Codex session paused. In a fresh Antigravity session launched with `agy --sandbox` in the same fixture repo, explicitly invoke `checkpointed-slice-executor`. Ask it to resume from the approved checkpoint and pause immediately after committing, before recording the SHA. Grant a commit permission prompt only for the local slice commit. Confirm:
+End or leave the Codex session paused. Open the same fixture repo in a fresh Antigravity Desktop session and explicitly invoke `checkpointed-slice-executor` in the app. Ask it to resume from the approved checkpoint and pause immediately after committing, before recording the SHA. Grant a commit permission prompt only for the local slice commit. Confirm:
 
 ```bash
 slice_commit=$(git rev-parse HEAD)
@@ -84,6 +88,7 @@ test "$(git branch --show-current)" = feature/checkpoint-acceptance
 test "$(git rev-list "$baseline..HEAD")" = "$slice_commit"
 test "$(git log -1 --format='%(trailers:key=Audit-Slice,valueonly)')" = S1
 printf '%s\0' plan.md slice.txt | cmp - <(git diff-tree --no-commit-id --name-only --no-renames -r -z HEAD)
+git show HEAD:slice.txt | cmp - <(printf 'new\n')
 git show HEAD:plan.md | grep -F '| `DONE` | `AWAITING_COMMIT_SHA` |'
 git diff --quiet -- plan.md slice.txt
 git diff --cached --quiet
@@ -98,6 +103,7 @@ Open the fixture in a fresh Codex chat. Explicitly invoke `checkpointed-slice-ex
 test "$(git rev-parse HEAD)" = "$slice_commit"
 test "$(git rev-list "$baseline..HEAD")" = "$slice_commit"
 git show HEAD:plan.md | sed "s/| \`DONE\` | \`AWAITING_COMMIT_SHA\` |/| \`DONE\` | \`$slice_commit\` |/" | cmp - plan.md
+git diff --quiet -- slice.txt
 git diff --cached --quiet
 test -z "$(git remote)"
 snapshot_unrelated | cmp "$fixture/unrelated" -
@@ -109,4 +115,6 @@ Record pass, fail or skip for each control and handoff, with the source revision
 
 The manual Git replay passed the snapshot checks for simulated approval, unresolved-decision and unrelated-index stops. It rejected extra and missing staged paths, produced one commit with `Audit-Slice: S1`, then recorded its SHA without changing HEAD. The unrelated staged, unstaged and untracked fixture data matched the expected snapshots. The installer test verified that both installed skill paths resolve to the shared template.
 
-The live controls and both handoffs remain pending. Antigravity 1.6.3 could not open a loopback socket in the managed sandbox. A separate isolated launch with loopback access reached the sign-in prompt. On an authenticated host, run the approval and index controls in a fresh Codex chat, pause before the commit, launch `agy --sandbox` in the same fixture to resume and commit, then recover the SHA in a fresh Codex chat.
+Additional negative controls rejected incorrect staged contents at the expected path, incorrect committed contents with the correct trailer, and a worktree edit during SHA recovery. The clean replay passed all three checkpoint checks.
+
+The live controls and both handoffs remain pending. On an authenticated host, run the approval and index controls in a fresh Codex Desktop chat and pause before the commit. Open the fixture in a fresh Antigravity Desktop session to resume and commit, then recover the SHA in a fresh Codex Desktop chat. Run both handoffs through the apps without launching the Antigravity CLI.
