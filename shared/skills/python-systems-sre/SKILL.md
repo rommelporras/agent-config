@@ -26,7 +26,7 @@ description: >-
 
 ## References (Load Only When Relevant)
 
-- AWS SDK resilience, SSO, bounded I/O, and CLI operational safety: [aws-and-io-safety.md](./references/aws-and-io-safety.md)
+- AWS SDK resilience (incl. ambiguous-retry rollback), SSO, POSIX process-group/SIGINT cleanup, K8s/OpenAPI raw payload validation, and CLI operational safety: [aws-and-io-safety.md](./references/aws-and-io-safety.md)
 - Localhost FastAPI portals, DNS-rebinding/CSRF guards, and SSE streaming: [fastapi-loopback-ui.md](./references/fastapi-loopback-ui.md)
 
 ## Verification Gates
