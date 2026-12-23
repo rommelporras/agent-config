@@ -110,6 +110,8 @@ Invoke `checkpointed-code-audit` explicitly for a read-only audit that saves a r
 
 ## Verification & Rollback
 
+Codex (including Codex Desktop), Antigravity Desktop, Kiro CLI, and Claude Code must follow the [Antigravity CLI restriction](shared/AGENTS.md#5-security-privacy-cloud--git-operating-instructions). The Antigravity setup command below can launch `agy` to check its version, and the test suite launches it for live checks. Use a `PATH` without `agy` for agent-run verification and report the live CLI checks as pending.
+
 ```bash
 bash -n setup.sh && bash -n antigravity/setup.sh && shellcheck -S warning setup.sh antigravity/setup.sh
 ./setup.sh --check   # exits 0 if converged, 2 on drift
