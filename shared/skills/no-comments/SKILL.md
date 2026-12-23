@@ -29,11 +29,12 @@ Every comment costs context tokens on every future read and rots silently unless
      - Fix the underlying type/lint defect and delete the suppression (e.g., eliminate `SC2088` on literal `~/` shell test fixtures with `TILDE="~"`). Keep a suppression only with a narrow rule code and a 1-phrase external-constraint proof.
    - **`ENCODE & DELETE` (Internal Constraints)**:
      - When a comment warns `"IMPORTANT"`, `"do not remove"`, or `"must match X"`, trace callers and `git log -S` to verify whether the invariant still holds.
-     - Add or offer the cheapest automated enforcement (type signature, assertion, unit test, or lint check); once encoded and passing, delete the prose crutch.
+     - Add or offer the cheapest automated enforcement (type signature, assertion, unit test, or lint check). Once it passes, delete redundant prose.
      - Never delete a true safety, TOCTOU, or ordering invariant *before* its automated check exists; if encoding is out of scope, leave it intact and report it open.
-   - **`KEEP` (Protected & External Physics Only)**:
+   - **`KEEP` (Protected & Non-Obvious Rationale)**:
      - Shebangs, legal copyright headers, PEP 723 `# /// script` headers, behavior-changing compiler/generator directives (e.g., `//go:build`, `//go:generate`, `//go:embed`, `# shellcheck source=...`—not lint/type suppressions, which follow `FIX ROOT`), and required public API docstrings/`go doc` summaries (trimmed of filler).
      - 1–2 line notes on external constraints we cannot change: hardware/OS/TOCTOU hazards, upstream cloud/CLI hook contracts (e.g., STDOUT injection and exit-code semantics), API quirks/limits, and RFC/protocol edge cases.
+     - Brief rationale for domain invariants and non-obvious caller contracts when code or tests alone cannot convey why they matter.
 3. **Post-Edit Verification**: Re-run the stack's non-destructive test and lint gates after all edits.
 
 ## Report Format

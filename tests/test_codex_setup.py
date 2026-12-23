@@ -18,6 +18,10 @@ except ImportError:  # pragma: no cover - optional dependency on minimal hosts
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+CHECKPOINT_SKILL_TEMPLATES = {
+    "checkpointed-code-audit": "checkpoint-spec.md",
+    "checkpointed-slice-executor": "checkpoint-plan.md",
+}
 
 RETIRED_EXPLORER_TOML = b"""name = "explorer"
 description = "Fast read-only codebase search, symbol tracing, caller lookups, and dependency mapping."
@@ -83,6 +87,22 @@ class InstallerFixture(unittest.TestCase):
 
 
 class TestCodexConfigOwnership(InstallerFixture):
+    def test_installed_checkpoint_skills_resolve_templates_in_both_harnesses(self):
+        self.assert_success()
+        for parent in (".gemini/config/skills", ".agents/skills"):
+            for name, template in CHECKPOINT_SKILL_TEMPLATES.items():
+                with self.subTest(parent=parent, skill=name):
+                    installed = self.home / parent / name
+                    source = self.checkout / "shared/skills" / name
+                    reference_path = Path("references") / template
+                    self.assertTrue(installed.is_symlink())
+                    self.assertEqual(installed.resolve(strict=True), source)
+                    self.assertTrue((installed / reference_path).is_file())
+                    self.assertEqual(
+                        (installed / reference_path).resolve(strict=True),
+                        source / reference_path,
+                    )
+
     def test_installed_review_skills_share_gate_reference(self):
         self.assert_success()
         expected = self.checkout / "shared/references/spec-plan-gate.md"
@@ -203,7 +223,10 @@ class TestCodexConfigOwnership(InstallerFixture):
         skills = sorted((REPO_ROOT / "codex/skills").iterdir()) + sorted(
             p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir()
         )
-        expected_ui_skills = {"investigate-first", "migration", "safe-refactor", "surgical-patch"}
+        expected_ui_skills = {
+            "investigate-first", "migration", "safe-refactor", "surgical-patch",
+            *CHECKPOINT_SKILL_TEMPLATES,
+        }
         actual_ui_skills = set()
 
         for skill_dir in skills:
@@ -223,6 +246,8 @@ class TestCodexConfigOwnership(InstallerFixture):
                 ui_data = yaml.safe_load(openai_yaml.read_text(encoding="utf-8"))
                 self.assertIsInstance(ui_data, dict)
                 self.assertIn("interface", ui_data)
+                if skill_dir.name in CHECKPOINT_SKILL_TEMPLATES:
+                    self.assertIs(ui_data["policy"]["allow_implicit_invocation"], False)
 
         self.assertEqual(actual_ui_skills, expected_ui_skills)
 

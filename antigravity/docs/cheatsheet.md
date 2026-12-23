@@ -39,6 +39,8 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | `python-systems-sre` | Python 3.12+ CLI, AWS/cloud SRE, standalone scripts, localhost FastAPI | Enforces `uv`-only packaging, headless core boundaries, `ruff`/`mypy`, Boto3/SSO resilience & loopback UI guards. |
 | `react-vite-ts` | React 19 + TypeScript + Vite SPA work | Enforces untrusted Markdown/diff safety, runtime API guards, devtool UX, a11y & compiled-bundle Playwright checks. |
 | `design-spec` skill | Authoring a saved design spec / RFC | Enforces a no-code gate, 3-assumption stress test, spec skeleton & `code-auditor` check. |
+| `/checkpointed-code-audit` | Explicit read-only audit across sessions | Records evidence, test gaps, and a parity plan in `spec.md`. [Skill](../../shared/skills/checkpointed-code-audit/SKILL.md) |
+| `/checkpointed-slice-executor` | Explicit planning or execution from an audit spec | Saves decisions and checkpoints in `plan.md`, then commits one verified slice at a time after approval. [Skill](../../shared/skills/checkpointed-slice-executor/SKILL.md) |
 | `commit` skill | When explicitly ready to commit | Matches repo commit conventions first, scans secrets/attribution, runs gates & writes commit bodies. |
 | `handoff` (`/handoff`) | Before switching agents or quota pause | Writes concise repo-root `HANDOFF.md` (< 60 lines), syncs checklists & outputs 1-line resume prompt. |
 | `ship` (`/ship`) | Landing `feature/*` or releasing on `main` | Pushes `feature/*`, creates/merges PR on green CI, or bumps SemVer, `CHANGELOG.md`, tag & GitHub Release. |

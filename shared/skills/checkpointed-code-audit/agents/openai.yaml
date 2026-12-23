@@ -1,0 +1,4 @@
+interface:
+  display_name: "Checkpointed Code Audit"
+policy:
+  allow_implicit_invocation: false

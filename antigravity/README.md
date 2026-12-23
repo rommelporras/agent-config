@@ -45,6 +45,8 @@ Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` 
 4. **Review & improve**: Apply domain skills (`go-systems-security`, `python-systems-sre`, `react-vite-ts`) when working in Go/Python/React repos, run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work, delegate risk-specific checks to specialist reviewers (`upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer`), run `/milestone-signoff` (`skills/milestone-signoff/SKILL.md`) for pinned handoffs, and use `/learn` or [retro](skills/retro/SKILL.md) (`skills/retro/scripts/analyze_usage.py`) after friction.
 5. **Commit safely**: Run the [commit](skills/commit/SKILL.md) skill (matches repo commit conventions, guards `main`/`master`, scans secrets/attribution, enforces verification gates, and never auto-pushes).
 
+For multi-session work, explicitly invoke `/checkpointed-code-audit` to write a read-only audit spec, then `/checkpointed-slice-executor` to plan and execute approved slices. [Code audit skill](../shared/skills/checkpointed-code-audit/SKILL.md) · [Slice executor skill](../shared/skills/checkpointed-slice-executor/SKILL.md)
+
 ---
 
 ## Repository Blueprint
@@ -77,7 +79,7 @@ agent-config/antigravity/
 │   ├── mcp_config.json                  # Path-agnostic filesystem MCP server template
 │   └── mcp_config.example.json          # Pinned MCP server example for root ../setup.sh
 ├── settings/settings.json               # Orchestrator (Neon), auto mode, sandbox, Deny > Ask > Allow
-├── skills/                              # Dedicated AGY skills (+ ../shared/skills/*: go-systems-security, handoff, no-comments, python-systems-sre, ship)
+├── skills/                              # 6 dedicated AGY skills + 7 from ../shared/skills/ (13 installed links)
 │   ├── commit/SKILL.md                  # Repo-convention-first commit, secret/test gate & body rules
 │   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec verification
 │   ├── in-your-own-words/SKILL.md       # Explicit /in-your-own-words goal restatement skill
