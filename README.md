@@ -19,6 +19,7 @@ Unified global configuration for **Google Antigravity** (CLI & Desktop) and **Op
 - [What's Included](#whats-included)
 - [Security & Precedence](#security--precedence)
 - [Verification & Rollback](#verification--rollback)
+- [Contributing](#contributing)
 - [Further Docs](#further-docs)
 - [License](#license)
 
@@ -118,6 +119,16 @@ python3 -m unittest discover -s tests -v
 # Roll back a specific setup run (pass the backup directory printed by ./setup.sh)
 ./setup.sh --rollback "$backup_dir"
 ```
+
+---
+
+## Contributing
+
+All changes to `main` go through a GitHub pull request, including fixes and documentation updates.
+
+1. Confirm the issue against the current checkout. Create a `feature/<name>` branch from up-to-date `main` for each independently reviewable change. Use a fork if you lack write access.
+2. Keep the diff focused and run the [verification checks](#verification--rollback). In the PR, explain why the change is needed and record the checks that passed, failed, or remain pending.
+3. Reference relevant issues. Use `Fixes #<number>` when merging the PR should close the issue. Review the final diff and verification results before merging, including when you are the sole maintainer.
 
 ---
 
