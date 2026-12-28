@@ -5,6 +5,20 @@ All notable changes to this project will be documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.4.0](https://github.com/rommelporras/agent-config/releases/tag/v0.4.0) - 2026-12-28
+
+### Added
+- **Opt-in Claude Code harness (`claude/`)**: Imported `rommelporras/claude-config` with full git history via `git subtree add` and modernized it against `shared/AGENTS.md`, enabling native Claude Code `sandbox`, expanded `permissions.deny`, fail-closed `PreToolUse` hooks (`protect-sensitive.sh`, `scan-secrets.sh`, `bash-write-protect.sh`), per-skill symlinks, and `tests/test_claude_config.py`.
+- **Active-harness lifecycle (`setup.sh`)**: Added `harnesses.env.example` (defaulting to `ACTIVE_HARNESSES="antigravity"`), gitignored `.local/harnesses.env` parsing, `--harnesses` CLI override, inactive-harness skipping, opt-in `~/.claude` isolation/rollback guards, `SessionStart` mode surfacing (`AGY-only`, `AGY+Codex`, `AGY+Claude`, `AGY+Codex+Claude`), and `tests/test_harness_lifecycle.py`.
+- **Shared skills**: Added `python-systems-sre`, `no-comments`, `checkpointed-code-audit`, and `checkpointed-slice-executor`, and promoted 6 harness-agnostic skills (`investigate-first`, `migration`, `safe-refactor`, `semantic-review-refactor`, `spec-plan-critic`, `surgical-patch`) from `codex/skills/` into `shared/skills/` (13 shared skills linked per-skill across active harnesses).
+
+### Changed
+- **Workflow & delivery governance (`shared/AGENTS.md`, `antigravity-workflow.md`)**: Standardized PR-only delivery to `main`, untrusted public-issue/PR review policy, cross-harness `agy` CLI invocation restriction, mode-aware `handoff`/`milestone-signoff` workflows, and shared spec/plan verification gates.
+- **Documentation**: Streamlined root `README.md` for readability and synced `claude/README.md`, `antigravity/README.md`, `antigravity/AGENTS.md`, and `antigravity/docs/{TODO,architecture-and-safety,cheatsheet}.md`.
+
+### Fixed
+- Hardened `python-systems-sre` retry, non-reaping process-group cleanup, and I/O/Kubernetes guards, tightened fail-fast release gates in `shared/skills/ship`, and fixed a backup-dir flake in `tests/test_antigravity_settings.py`.
+
 ## [v0.3.1](https://github.com/rommelporras/agent-config/releases/tag/v0.3.1) - 2026-12-07
 
 ### Added
