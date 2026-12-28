@@ -9,7 +9,7 @@ from test_codex_setup import InstallerFixture
 
 
 class SetupStagingTests(InstallerFixture):
-    def interrupt_publication(self, destination):
+    def interrupt_publication(self, destination, env_overrides=None):
         commands = self.home / "test-commands"
         commands.mkdir()
         move = commands / "mv"
@@ -22,7 +22,10 @@ class SetupStagingTests(InstallerFixture):
             'exec /usr/bin/mv "$@"\n'
         )
         move.chmod(0o755)
-        result = self.run_setup(env_overrides={"PATH": f'{commands}:{os.environ["PATH"]}'})
+        merged_env = {"PATH": f'{commands}:{os.environ["PATH"]}'}
+        if env_overrides:
+            merged_env.update(env_overrides)
+        result = self.run_setup(env_overrides=merged_env)
         self.assertEqual(result.returncode, -signal.SIGKILL, result.stderr)
         return self.get_backup()
 
@@ -47,7 +50,10 @@ class SetupStagingTests(InstallerFixture):
         agents.parent.mkdir()
         agents.symlink_to(original, target_is_directory=True)
 
-        backup = self.interrupt_publication(agents / "reviewer.toml")
+        backup = self.interrupt_publication(
+            agents / "reviewer.toml",
+            env_overrides={"ACTIVE_HARNESSES": "antigravity,codex"},
+        )
         self.assert_success("--rollback", backup)
 
         self.assertTrue(agents.is_symlink())

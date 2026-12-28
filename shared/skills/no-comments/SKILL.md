@@ -18,7 +18,7 @@ Every comment costs context tokens on every future read and rots silently unless
 
 ## Workflow
 
-1. **Baseline Gate**: Run the touched stack's non-destructive test and lint gates (`~/.agents/skills/spec-plan-critic/references/stack-verification-gates.md` or `shared/references/stack-verification-gates.md`) before editing.
+1. **Baseline Gate**: Run the touched stack's non-destructive test and lint gates (`shared/references/stack-verification-gates.md` or `spec-plan-critic/references/stack-verification-gates.md` in the active harness) before editing.
 2. **Triage Every Comment & Suppression (Cite `file:line`)**:
    - **`KILL` (Delete Immediately)**:
      - Section banners (`# === Helpers ===`), step-by-step narration of self-describing code, commented-out code, comments restating types/names, and PR/review-history diaries (history belongs in `git log`, not source).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Notification hook — fires when Claude needs user attention.
-# Auto-detects: macOS | WSL2 (wsl-notify-send > notify-send > PowerShell) | native Linux
+# Auto-detects: macOS | Windows subsystem (wsl-notify-send > notify-send > PowerShell) | native Linux
 
 INPUT=$(cat)
 TYPE=$(echo "$INPUT" | jq -r '.notification_type // ""' 2>/dev/null)
@@ -19,12 +19,12 @@ if [[ "$OSTYPE" == "darwin"* ]]; then
   osascript -e "display notification \"$MSG\" with title \"$TITLE\"" 2>/dev/null &
 
 elif grep -qi microsoft /proc/version 2>/dev/null; then
-  # WSL2 — try best available method in order of preference
+  # Windows subsystem — try best available method in order of preference
   if command -v wsl-notify-send &>/dev/null; then
-    # Best: proper Windows toast with "Claude Code" as source
+    # Proper Windows toast with "Claude Code" as source
     wsl-notify-send --category "$TITLE" "$MSG" 2>/dev/null &
   elif command -v notify-send &>/dev/null; then
-    # WSLg: works if WSLg display is running
+    # Graphical display: works if Linux GUI display is running
     notify-send "$TITLE" "$MSG" 2>/dev/null &
   elif command -v powershell.exe &>/dev/null; then
     # Fallback: balloon notification (shows "Windows PowerShell" as source)

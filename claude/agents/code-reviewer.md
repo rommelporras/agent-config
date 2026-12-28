@@ -14,15 +14,15 @@ Run `git diff HEAD 2>/dev/null || git diff` to see recent changes. If nothing sh
 
 ## Step 2 — Understand context
 
-For each modified file, read the surrounding code to understand intent. Check the project CLAUDE.md for conventions.
+For each modified file, read the surrounding code to understand intent. Check the project `CLAUDE.md`, `AGENTS.md`, and `~/.claude/rules/shared-standards.md` for conventions and security invariants.
 
 ## Step 3 — Review
 
 Organise your feedback into three tiers:
 
-**🔴 Critical** — Must fix before merging. Security vulnerabilities, data loss risks, broken logic, missed requirements.
+**🔴 Critical** — Must fix before merging. Security vulnerabilities, leaked credentials/personal/host identifiers, AI attribution, data loss risks, broken logic, missed requirements.
 
-**🟡 Warning** — Should fix. Code smells, performance issues, missing error handling, convention violations.
+**🟡 Warning** — Should fix. Code smells, performance issues, missing error handling, missing tests, convention violations.
 
 **💡 Suggestion** — Optional improvements. Readability, naming, minor refactors.
 

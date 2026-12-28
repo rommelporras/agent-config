@@ -1,82 +1,55 @@
 # CLAUDE.md
 
-Personal global instructions — applies to all projects.
-Project CLAUDE.md files add project-specific context on top of this.
+Global Claude Code instructions. Project `CLAUDE.md` files layer project-specific
+context on top of this.
 
-## Universal Rules
+Universal engineering, security, credential protection, branching/PR (`feature/*`
+branches + PRs; direct commits to `main`/`master` require explicit approval), and
+git safety rules live in `shared/AGENTS.md` (installed at
+`~/.claude/rules/shared-standards.md`). Do not duplicate or weaken them here.
 
-- **NO AI attribution** — no "Co-Authored-By: Claude", "Generated with Claude Code",
-  "AI-assisted", or any AI reference in commits, PRs, code comments, or docs.
+## Claude Operational Guardrails
+
 - **NO automatic git commits or pushes** — only commit when explicitly asked via
-  `/commit`, `/ship`, or direct user instruction.
-- **Security review before every commit** — scan all changed files for leaked
-  secrets before staging. Use secret manager references only, never hardcoded values.
+  `/commit`, `/ship`, or direct user instruction. Never run `git push` directly
+  (blocked by hook — provide commands via `/push` or ask the user).
 - **Never run dev servers** — never start `bun run dev`, `uvicorn`, or similar
   background processes. Instruct the user to run them.
-- **No destructive operations without confirmation** — `rm -rf`, force pushes,
-  `kubectl delete`, `helm uninstall`, or anything that destroys data requires
-  explicit user confirmation before running.
-- **Branching default: trunk-based** — commit directly to `main` unless the project
-  CLAUDE.md specifies a different strategy (e.g. GitFlow with `develop`).
-
-## Environment
-
-Environment is auto-detected. Key constraints per platform:
-
-- **Aurora DX** (immutable Fedora): No `apt-get`, no `chsh`. Use `rpm-ostree` or `brew`.
-  Shell is zsh via Ptyxis custom command. 1Password SSH Agent at `~/.1password/agent.sock`.
-- **WSL2**: No `op` access in this terminal. Windows Chrome for browser automation.
-- **Distrobox**: No `op` access — use `distrobox-host-exec op` if needed.
-  `$HOME` is container-local, not the host home.
-
-All platforms:
-- Self-hosted GitLab is the primary remote; use `glab` CLI for GitLab operations.
-- Work projects may use GitHub instead.
-- **Never run `op` commands** — generate them and ask the user to run manually.
+- **No destructive operations without confirmation** — `rm -rf`, `kubectl delete`,
+  `helm uninstall`, or anything that destroys data requires explicit user confirmation.
+- **Local environment notes** — keep machine-specific, host, or subscription
+  details out of tracked files; store them only in gitignored `.local/`.
 
 ## Engineering Philosophy
 
-- **Evidence over assertions** — Never claim something works without showing proof.
-  Don't say "tests pass" or "the fix works" — run the command and show the output.
-  No "should work", "probably fixed", or satisfaction before verification.
-- **Read before writing** — Understand existing patterns in the codebase before
+- **Evidence over assertions** — never claim something works without showing proof.
+  Run the verification command and show the output.
+- **Read before writing** — understand existing patterns in the codebase before
   modifying or adding code.
-- **Systematic over ad-hoc** — Understand root cause before acting. When stuck,
-  step back and rethink — never retry the same failing approach with minor variations.
-- **Minimal, focused changes** — Solve exactly what was asked. No gold-plating,
-  no unrequested refactors, no speculative abstractions.
+- **Systematic over ad-hoc** — understand root cause before acting. When stuck,
+  step back and rethink instead of retrying the same failing approach.
 
 ## Working Strategy
 
 ### Plan Before Building
 
 - For any non-trivial task (3+ steps or architectural decisions), enter plan mode
-  and write a plan before touching code. Write detailed specs upfront to reduce ambiguity.
-- If an approach goes sideways, **STOP and re-plan immediately** — don't keep pushing.
-  Two failures on the same approach = mandatory re-plan.
-- For creative work (new features, components, behavior changes), explore intent and
-  design before implementation. Propose 2-3 approaches with trade-offs. Get user
-  approval before writing code.
-
-### Test-Driven Development
-
-- Write the failing test first. Watch it fail. Write minimal code to pass. Verify green.
-- No production code without a failing test first. Code before test? Delete it, start over.
-- Bug fixes require a regression test that reproduces the bug before writing the fix.
-- Tests use real code — mocks only when unavoidable (external APIs, etc.).
+  and write a plan before touching code.
+- If an approach goes sideways, **STOP and re-plan immediately** — two failures on
+  the same approach requires re-planning.
+- For new features or architectural changes, propose 2-3 approaches with trade-offs
+  and confirm before writing code.
 
 ### Systematic Debugging
 
-- No fixes without root cause investigation first. Read error messages completely.
-  Reproduce consistently. Check recent changes. Trace data flow.
-- One hypothesis at a time. Make the smallest possible change to test it.
-  Don't fix multiple things at once.
-- If 3+ fix attempts fail, STOP — it's likely an architectural problem, not a bug.
-  Discuss with the user before attempting more fixes.
+- Investigate root cause first: read error messages completely, reproduce
+  consistently, check recent changes, and trace data flow.
+- Test one hypothesis at a time with the smallest change.
+- If 3+ fix attempts fail, STOP and discuss the architecture with the user.
 
 ### Agent Orchestration
 
-Use agents proactively — don't wait for the user to ask:
+Use subagents proactively to keep the main context window clean:
 
 | Trigger | Agent | Model |
 |---|---|---|
@@ -85,17 +58,13 @@ Use agents proactively — don't wait for the user to ask:
 | Code just written/modified | `code-reviewer` | Opus |
 | Documentation updates | `doc-updater` | Haiku |
 
-- Use subagents to keep main context window clean. Offload research, exploration,
-  and parallel analysis to subagents.
-- One task per subagent for focused execution.
-- Launch multiple agents in parallel for independent operations.
-- Never trust subagent success reports — verify changes independently via diff.
+- Offload research, exploration, and parallel analysis to focused single-task subagents.
+- Verify subagent results independently via diff and test output.
 
 ### Autonomous Bug Fixing
 
-- When given a bug report, just fix it. Don't ask for hand-holding.
-- Point at logs, errors, failing tests — then resolve them.
-- Zero context switching required from the user.
+- When given a bug report with logs, errors, or failing tests, trace and fix the
+  root cause directly without unnecessary hand-holding.
 
 ## Context Management
 

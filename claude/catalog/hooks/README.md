@@ -13,7 +13,7 @@ These hooks are NOT installed globally. Add them to a project's `.claude/setting
 
 ## Installation
 
-Add to your project's `.claude/settings.json`:
+Copy the needed hook scripts into your project's `.claude/hooks/` directory (or reference `<agent-config>/claude/catalog/hooks/...`) and wire them in `.claude/settings.json`:
 
 ```json
 {
@@ -24,11 +24,11 @@ Add to your project's `.claude/settings.json`:
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/personal/claude-config/catalog/hooks/post-edit-format.sh"
+            "command": "<agent-config>/claude/catalog/hooks/post-edit-format.sh"
           },
           {
             "type": "command",
-            "command": "$HOME/personal/claude-config/catalog/hooks/typecheck.sh"
+            "command": "<agent-config>/claude/catalog/hooks/typecheck.sh"
           }
         ]
       }

@@ -7,6 +7,8 @@ from test_codex_setup import InstallerFixture, REPO_ROOT
 
 
 class SetupInputTests(InstallerFixture):
+    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+
     def test_absent_generated_configs_preserve_existing_destinations(self):
         config_dir = self.home / ".gemini/config"
         config_dir.mkdir(parents=True, exist_ok=True)
@@ -18,7 +20,7 @@ class SetupInputTests(InstallerFixture):
             (config_dir / destination).write_bytes(b"existing user settings\n")
 
         for args in [("--dry-run",), ()]:
-            self.assert_success(*args)
+            self.assert_success(*args, env_overrides=self.CODEX_ENV)
             for destination in ["hooks.json", "mcp_config.json"]:
                 path = config_dir / destination
                 self.assertFalse(path.is_symlink())
@@ -55,7 +57,7 @@ class SetupInputTests(InstallerFixture):
         forbidden.mkdir()
         (self.home / ".agents").symlink_to(forbidden, target_is_directory=True)
         for args in [("--dry-run",), ()]:
-            result = self.run_setup(*args)
+            result = self.run_setup(*args, env_overrides=self.CODEX_ENV)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("forbidden path", result.stdout + result.stderr)
             self.assertEqual(list(forbidden.iterdir()), [])
@@ -65,7 +67,7 @@ class SetupInputTests(InstallerFixture):
         role.unlink()
         role.mkdir()
         for args in [("--dry-run",), ("--check",), ()]:
-            result = self.run_setup(*args)
+            result = self.run_setup(*args, env_overrides=self.CODEX_ENV)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(str(role), result.stderr)
             self.assertEqual(list(self.home.iterdir()), [])

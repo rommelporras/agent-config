@@ -4,4 +4,4 @@
 - **Tests:** Vitest for unit/integration, Playwright for E2E.
 - **Docker:** pin image versions in all Dockerfiles and docker-compose files — never use `latest`.
 - **Documentation:** check Context7 (MCP) before WebFetch for library docs.
-- **Commits:** use conventional commits (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`, `infra:`).
+- **Commits:** match the repository's existing commit conventions first (check `git log`); default to conventional commits (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`, `infra:`) when no convention exists.

@@ -47,7 +47,8 @@ class InstallerFixture(unittest.TestCase):
         self.config = self.home / ".codex/config.toml"
         self.checkout.mkdir()
         shutil.copy2(REPO_ROOT / "setup.sh", self.checkout / "setup.sh")
-        for name in ("codex", "shared"):
+        shutil.copy2(REPO_ROOT / "harnesses.env.example", self.checkout / "harnesses.env.example")
+        for name in ("codex", "shared", "claude"):
             shutil.copytree(REPO_ROOT / name, self.checkout / name, symlinks=True)
 
         antigravity = self.checkout / "antigravity"
@@ -87,8 +88,10 @@ class InstallerFixture(unittest.TestCase):
 
 
 class TestCodexConfigOwnership(InstallerFixture):
+    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+
     def test_installed_checkpoint_skills_resolve_templates_in_both_harnesses(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         for parent in (".gemini/config/skills", ".agents/skills"):
             for name, template in CHECKPOINT_SKILL_TEMPLATES.items():
                 with self.subTest(parent=parent, skill=name):
@@ -104,7 +107,7 @@ class TestCodexConfigOwnership(InstallerFixture):
                     )
 
     def test_installed_review_skills_share_gate_reference(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         expected = self.checkout / "shared/references/spec-plan-gate.md"
         for skill_path in (
             ".agents/skills/spec-plan-critic",
@@ -116,21 +119,21 @@ class TestCodexConfigOwnership(InstallerFixture):
                 self.assertEqual(reference.resolve(strict=True), expected)
 
     def test_fresh_home_needs_no_config(self):
-        self.assert_success("--dry-run")
+        self.assert_success("--dry-run", env_overrides=self.CODEX_ENV)
         self.assertEqual(list(self.home.iterdir()), [])
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         self.assertFalse(self.config.exists())
         self.assertTrue((self.config.parent / "AGENTS.md").samefile(
             self.checkout / "shared/AGENTS.md"
         ))
-        self.assertIn("Already converged", self.assert_success())
+        self.assertIn("Already converged", self.assert_success(env_overrides=self.CODEX_ENV))
 
     def test_preserves_explicit_trust_during_install_and_later_edit_on_rollback(self):
         self.config.parent.mkdir()
         original = f"[projects.'{self.checkout}']\n  trust_level = 'untrusted'\n"
         self.config.write_text(original)
-        self.assert_success("--dry-run")
-        self.assert_success()
+        self.assert_success("--dry-run", env_overrides=self.CODEX_ENV)
+        self.assert_success(env_overrides=self.CODEX_ENV)
         self.assertEqual(self.config.read_text(), original)
 
         newer = original + '\n[plugins."example@local"]\nenabled = true\n'
@@ -167,21 +170,30 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assertTrue(reviewer.get("description", "").strip())
         self.assertTrue(reviewer.get("developer_instructions", "").strip())
 
-        skills_root = REPO_ROOT / "codex/skills"
+        codex_skills_root = REPO_ROOT / "codex/skills"
+        if codex_skills_root.exists():
+            self.assertEqual([p for p in codex_skills_root.iterdir() if p.is_dir()], [])
+
+        skills_root = REPO_ROOT / "shared/skills"
         expected_skills = {
+            "checkpointed-code-audit",
+            "checkpointed-slice-executor",
+            "go-systems-security",
+            "handoff",
             "investigate-first",
             "migration",
+            "no-comments",
+            "python-systems-sre",
             "safe-refactor",
             "semantic-review-refactor",
+            "ship",
             "spec-plan-critic",
             "surgical-patch",
         }
         actual_skills = {p.name for p in skills_root.iterdir() if p.is_dir()}
         self.assertEqual(actual_skills, expected_skills)
 
-        skill_dirs = [skills_root / name for name in sorted(expected_skills)] + sorted(
-            p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir()
-        )
+        skill_dirs = [skills_root / name for name in sorted(expected_skills)]
         for skill_dir in skill_dirs:
             skill_md = skill_dir / "SKILL.md"
             self.assertTrue(skill_md.is_file(), f"Missing {skill_md}")
@@ -201,7 +213,7 @@ class TestCodexConfigOwnership(InstallerFixture):
         custom = target_agents / "custom-local.toml"
         custom.write_text('name = "custom-local"\ndescription = "keep"\ndeveloper_instructions = "keep"\n')
 
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         installed = target_agents / "reviewer.toml"
         self.assertTrue(installed.is_file())
         self.assertFalse(installed.is_symlink())
@@ -211,7 +223,7 @@ class TestCodexConfigOwnership(InstallerFixture):
             (self.checkout / "codex/agents/reviewer.toml").read_bytes(),
         )
         self.assertTrue(custom.is_file())
-        self.assertIn("Already converged", self.assert_success())
+        self.assertIn("Already converged", self.assert_success(env_overrides=self.CODEX_ENV))
 
         self.assert_success("--rollback", self.get_backup())
         self.assertTrue((target_agents / "reviewer.toml").is_symlink())
@@ -220,9 +232,7 @@ class TestCodexConfigOwnership(InstallerFixture):
     def test_skill_and_ui_yaml_schemas(self):
         if yaml is None:
             self.skipTest("PyYAML not installed")
-        skills = sorted((REPO_ROOT / "codex/skills").iterdir()) + sorted(
-            p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir()
-        )
+        skills = sorted(p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir())
         expected_ui_skills = {
             "investigate-first", "migration", "safe-refactor", "surgical-patch",
             *CHECKPOINT_SKILL_TEMPLATES,
@@ -252,7 +262,7 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assertEqual(actual_ui_skills, expected_ui_skills)
 
     def test_conflicting_flags_are_rejected_without_mutation(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
         installed_role = self.home / ".codex/agents/reviewer.toml"
         before_bytes = installed_role.read_bytes()
@@ -261,6 +271,7 @@ class TestCodexConfigOwnership(InstallerFixture):
             ("--dry-run", "--rollback", backup),
             ("--rollback", backup, "--dry-run"),
             ("--check", "--rollback", backup),
+            ("--harnesses", "antigravity", "--rollback", backup),
             ("--dry-run", "--check"),
         ):
             with self.subTest(args=args):
@@ -270,7 +281,7 @@ class TestCodexConfigOwnership(InstallerFixture):
                 self.assertFalse((backup / ".rolled-back").exists())
 
     def test_edited_role_is_preserved_on_rollback(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         installed_role = self.home / ".codex/agents/reviewer.toml"
         edited = b'# user local override\nname = "reviewer"\n'
         installed_role.write_bytes(edited)
@@ -286,7 +297,7 @@ class TestCodexConfigOwnership(InstallerFixture):
         role_path = agents_dir / "reviewer.toml"
         role_path.write_bytes(original)
 
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
         self.assert_success("--rollback", backup)
         self.assertEqual(role_path.read_bytes(), original)
@@ -303,7 +314,7 @@ class TestCodexConfigOwnership(InstallerFixture):
         role_path.write_bytes(role_bytes)
         role_path.chmod(0o600)
 
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         self.assertEqual(stat.S_IMODE(role_path.stat().st_mode), 0o644)
         backup = self.get_backup()
 
@@ -370,18 +381,18 @@ class TestCodexConfigOwnership(InstallerFixture):
         (skills_dir / "lean-build").symlink_to(self.checkout / "codex/skills/lean-build")
         (skills_dir / "verify-and-stop").symlink_to(self.checkout / "codex/skills/verify-and-stop")
 
-        check_drift = self.run_setup("--check")
+        check_drift = self.run_setup("--check", env_overrides=self.CODEX_ENV)
         self.assertEqual(check_drift.returncode, 2, check_drift.stdout + check_drift.stderr)
         self.assertIn("RETIRE_FILE", check_drift.stdout)
         self.assertIn("RETIRE_SYMLINK", check_drift.stdout)
         self.assertIn("PRESERVE_CUSTOM", check_drift.stdout)
 
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         self.assertFalse((agents_dir / "explorer.toml").exists())
         self.assertFalse((skills_dir / "lean-build").is_symlink())
         self.assertFalse((skills_dir / "verify-and-stop").is_symlink())
         self.assertEqual((agents_dir / "quick-worker.toml").read_bytes(), custom_worker)
-        self.assertEqual(self.run_setup("--check").returncode, 0)
+        self.assertEqual(self.run_setup("--check", env_overrides=self.CODEX_ENV).returncode, 0)
 
         self.assert_success("--rollback", self.get_backup())
         self.assertEqual((agents_dir / "explorer.toml").read_bytes(), RETIRED_EXPLORER_TOML)
@@ -389,17 +400,17 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assertTrue((skills_dir / "verify-and-stop").is_symlink())
 
     def test_retirement_preserves_role_with_custom_permissions(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         role_path = self.home / ".codex/agents/explorer.toml"
         role_path.write_bytes(RETIRED_EXPLORER_TOML)
         role_path.chmod(0o600)
-        self.assert_success("--check")
-        self.assert_success()
+        self.assert_success("--check", env_overrides=self.CODEX_ENV)
+        self.assert_success(env_overrides=self.CODEX_ENV)
         self.assertEqual(role_path.read_bytes(), RETIRED_EXPLORER_TOML)
         self.assertEqual(stat.S_IMODE(role_path.stat().st_mode), 0o600)
 
     def test_rollback_validation_rejects_bad_action_bindings_escapes_and_external_codex_home(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         outside = self.home / "outside.txt"
         outside.write_text("keep\n")
         bad_backup = self.home / ".agent-config-backup/setup-invalid"
@@ -458,7 +469,7 @@ class TestCodexConfigOwnership(InstallerFixture):
         role_path = agents_dir / "reviewer.toml"
         role_path.write_bytes(original)
 
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
         agents_dir.chmod(0o555)
         try:
@@ -473,9 +484,9 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assertEqual(role_path.read_bytes(), original)
 
     def test_sequential_installs_create_distinct_backup_dirs(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         (self.home / ".codex/agents/reviewer.toml").write_bytes(b"drift\n")
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backups = list((self.home / ".agent-config-backup").glob("setup-*"))
         self.assertEqual(len(backups), 2)
         for backup in backups:
@@ -484,7 +495,7 @@ class TestCodexConfigOwnership(InstallerFixture):
     def test_concurrent_install_waits_on_backup_root_lock_and_rejects_fifo(self):
         backup_root = self.home / ".agent-config-backup"
         os.mkfifo(backup_root)
-        fifo_res = self.run_setup()
+        fifo_res = self.run_setup(env_overrides=self.CODEX_ENV)
         self.assertNotEqual(fifo_res.returncode, 0)
         self.assertIn("not a directory", fifo_res.stderr)
         backup_root.unlink()
@@ -510,7 +521,7 @@ class TestCodexConfigOwnership(InstallerFixture):
                 [self.checkout / "setup.sh"],
                 cwd=self.checkout,
                 env={"HOME": str(self.home), "PATH": f"{tools_dir}:{os.environ['PATH']}",
-                     "REAL_FLOCK": shutil.which("flock")},
+                     "REAL_FLOCK": shutil.which("flock"), **self.CODEX_ENV},
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             try:
@@ -531,33 +542,37 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assertEqual(custom_role.read_text(), 'name = "custom"\n')
 
     def test_check_detects_content_and_mode_drift(self):
-        self.assert_success()
-        converged = self.run_setup("--check")
+        self.assert_success(env_overrides=self.CODEX_ENV)
+        converged = self.run_setup("--check", env_overrides=self.CODEX_ENV)
         self.assertEqual(converged.returncode, 0, converged.stdout + converged.stderr)
 
         role_path = self.home / ".codex/agents/reviewer.toml"
         role_path.chmod(0o600)
-        mode_drift = self.run_setup("--check")
+        mode_drift = self.run_setup("--check", env_overrides=self.CODEX_ENV)
         self.assertEqual(mode_drift.returncode, 2, mode_drift.stdout + mode_drift.stderr)
         self.assertIn("OUTDATED_MODE", mode_drift.stdout)
 
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         self.assertEqual(stat.S_IMODE(role_path.stat().st_mode), 0o644)
 
         role_path.write_bytes(b"drifted\n")
-        content_drift = self.run_setup("--check")
+        content_drift = self.run_setup("--check", env_overrides=self.CODEX_ENV)
         self.assertEqual(content_drift.returncode, 2, content_drift.stdout + content_drift.stderr)
         self.assertIn("OUTDATED_FILE", content_drift.stdout)
 
     def test_codex_home_override_persists_to_rollback_and_blocks_forbidden_prospective_path(self):
         forbidden_codex_home = self.home / ".kiro/codex"
-        blocked = self.run_setup(env_overrides={"CODEX_HOME": str(forbidden_codex_home)})
+        blocked = self.run_setup(
+            env_overrides={**self.CODEX_ENV, "CODEX_HOME": str(forbidden_codex_home)}
+        )
         self.assertNotEqual(blocked.returncode, 0)
         self.assertIn("forbidden path", blocked.stderr)
         self.assertEqual(list(self.home.iterdir()), [])
 
         custom_codex_home = self.home / "codex$home'dir"
-        self.assert_success(env_overrides={"CODEX_HOME": str(custom_codex_home)})
+        self.assert_success(
+            env_overrides={**self.CODEX_ENV, "CODEX_HOME": str(custom_codex_home)}
+        )
         self.assertTrue((custom_codex_home / "AGENTS.md").samefile(
             self.checkout / "shared/AGENTS.md"
         ))
@@ -573,7 +588,9 @@ class TestCodexConfigOwnership(InstallerFixture):
 
         # Re-install and select the newly created backup directory by set difference.
         before_backups = set((self.home / ".agent-config-backup").glob("setup-*"))
-        self.assert_success(env_overrides={"CODEX_HOME": str(custom_codex_home)})
+        self.assert_success(
+            env_overrides={**self.CODEX_ENV, "CODEX_HOME": str(custom_codex_home)}
+        )
         after_backups = set((self.home / ".agent-config-backup").glob("setup-*"))
         new_backups = after_backups - before_backups
         self.assertEqual(len(new_backups), 1)

@@ -5,35 +5,33 @@
 # Claude Code calls this before Write and Edit tool uses.
 # Exit 2 = block the tool call and show error to user.
 
+if ! command -v jq >/dev/null 2>&1; then
+  echo "BLOCKED: jq is required by protect-sensitive.sh." >&2
+  exit 2
+fi
+
 INPUT=$(cat)
-FILE=$(echo "$INPUT" | jq -r '.tool_input.file_path // ""')
+if ! FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // ""' 2>/dev/null); then
+  echo "BLOCKED: failed to parse tool input JSON." >&2
+  exit 2
+fi
 
 # Bail early if no file path (non-file tool calls)
 if [[ -z "$FILE" ]]; then
   exit 0
 fi
 
-PROTECTED=(
-  ".env"
-  ".env.local"
-  ".env.production"
-  ".env.development"
-  ".env.staging"
-  ".env.test"
-  ".pem"
-  "credentials.json"
-  ".credentials.json"
-  "id_rsa"
-  "id_ed25519"
-  "id_ecdsa"
-)
+BASE=$(basename -- "$FILE")
 
-for pattern in "${PROTECTED[@]}"; do
-  if [[ "$FILE" == *"$pattern"* ]]; then
-    echo "BLOCKED: $FILE matches sensitive file pattern '$pattern'." >&2
+case "$BASE" in
+  .env.example|.env.template)
+    exit 0
+    ;;
+  .env|.env.*|*.pem|credentials.json|.credentials.json|id_rsa|id_ed25519|id_ecdsa)
+    echo "BLOCKED: '$FILE' matches sensitive file pattern '$BASE'." >&2
     echo "Edit this file manually in your terminal." >&2
     exit 2
-  fi
-done
+    ;;
+esac
 
 exit 0

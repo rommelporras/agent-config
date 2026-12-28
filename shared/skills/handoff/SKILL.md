@@ -8,12 +8,12 @@ description: >-
 
 # Cross-Agent Handoff (`/handoff` / `$handoff`)
 
-Capture current task state on disk so Antigravity, Codex, or Claude Code can resume cleanly in a fresh session without redoing work.
+Capture current task state on disk so a fresh session in Antigravity (`AGY-only`), Codex (`AGY+Codex`), or Claude Code (`AGY+Claude`) can resume cleanly without redoing work.
 
 ## Trigger
 
 - Explicit `/handoff` or `$handoff`
-- Before switching agents or pausing on a quota limit
+- Before switching active harnesses/agents, starting a fresh session (`AGY-only`), or pausing on a quota limit
 
 ## Steps
 
@@ -50,7 +50,7 @@ Capture current task state on disk so Antigravity, Codex, or Claude Code can res
      - **Required before done**: <commands/checks required to finish>
      ```
 4. **Return Resume Prompt**:
-   - Reply with the path to `HANDOFF.md` and this exact 1-line resume prompt:
+   - Reply with the path to `HANDOFF.md` and this exact 1-line resume prompt (usable in a fresh session of the current active harness or in an enabled peer harness):
      `Read HANDOFF.md and git diff, then continue from the Next Step.`
 
 ## Guardrails

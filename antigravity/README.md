@@ -18,9 +18,12 @@ An **Orchestrator-first**, path-agnostic configuration harness for [Google Antig
 ## Quickstart
 
 ```bash
-# 1. Materialize .local/ configs for your workspace, then link ~/.gemini/ and ~/.codex/ via root ../setup.sh
+# 1. Materialize .local/ configs for your workspace, then link active harnesses via root ../setup.sh
+#    (../setup.sh defaults to antigravity-only unless .local/harnesses.env or --harnesses enables codex/claude)
 ./setup.sh --materialize-only --work-dir ~/work/my-project
 ../setup.sh
+# Or enable sibling harnesses explicitly for one run:
+../setup.sh --harnesses antigravity,codex
 
 # (Optional) Also install or update third-party plugins (ponytail, ui-ux-pro-max) into ~/.gemini/config/plugins/
 ./setup.sh --plugins
@@ -28,7 +31,7 @@ An **Orchestrator-first**, path-agnostic configuration harness for [Google Antig
 # 2. Validate JSON syntax, command(...) permission patterns, and script integrity
 ./setup.sh --validate
 
-# 3. Verify custom agent discovery and run the behavioral test suite
+# 3. Verify custom agent discovery (human maintainer only; never invoke agy from agents) and run tests
 agy agents
 ./tests/run_tests.sh
 ```
@@ -40,9 +43,9 @@ Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` 
 ## Daily Workflow in External Repositories
 
 1. **Launch plain `agy`** inside any repository: defaults to **`Orchestrator (Neon)`**, **`agentMode: auto`**, and **`enableTerminalSandbox: true`**, so safe in-sandbox reads and tests run automatically without `--dangerously-skip-permissions` while `ask` gates still guard commits, pushes, and package installs (see [Architecture & Safety](docs/architecture-and-safety.md)).
-2. **Read-only convention discovery**: Global `SessionStart` (`hooks/global-hooks.json`) emits fixed presence labels (`AGENTS.md`, `docs/context/Conventions.md`, `.kiro/steering/*.md`) without injecting raw filenames or writing AGY files into external repos (`hooks/scripts/repo_map.py` remains an optional standalone CLI helper; `AGY_REPO_MAP=0` disables).
+2. **Read-only convention & active-harness discovery**: Global `SessionStart` (`hooks/global-hooks.json`) emits fixed presence labels (`AGENTS.md`, `docs/context/Conventions.md`, `.kiro/steering/*.md`) and the resolved active harness mode (`AGY-only`, `AGY+Codex`, `AGY+Claude`, or `AGY+Codex+Claude` from `../.local/harnesses.env`) without injecting raw filenames or writing AGY files into external repos (`hooks/scripts/repo_map.py` remains an optional standalone CLI helper; `AGY_REPO_MAP=0` disables).
 3. **Flip planner or spec first**: Use `/model` to switch Planner between **`Neon`** and **`Argon`** (see [Orchestration & Models](docs/orchestration-and-models.md)), `/grill-me` for quick alignment interviews, or the [design-spec](skills/design-spec/SKILL.md) skill for saved specs.
-4. **Review & improve**: Apply domain skills (`go-systems-security`, `python-systems-sre`, `react-vite-ts`) when working in Go/Python/React repos, run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work, delegate risk-specific checks to specialist reviewers (`upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer`), run `/milestone-signoff` (`skills/milestone-signoff/SKILL.md`) for pinned handoffs, and use `/learn` or [retro](skills/retro/SKILL.md) (`skills/retro/scripts/analyze_usage.py`) after friction.
+4. **Review & improve**: Apply domain skills (`go-systems-security`, `python-systems-sre`, `react-vite-ts`) when working in Go/Python/React repos, run `code-auditor` (`pro`, read-only) or optional `/ponytail-review` before concluding non-trivial work, delegate risk-specific checks to specialist reviewers (`upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer`), run `/milestone-signoff` (`skills/milestone-signoff/SKILL.md`) for mode-aware pinned handoffs, and use `/learn` or [retro](skills/retro/SKILL.md) (`skills/retro/scripts/analyze_usage.py`) after friction.
 5. **Commit safely**: Run the [commit](skills/commit/SKILL.md) skill (matches repo commit conventions, guards `main`/`master`, scans secrets/attribution, enforces verification gates, and never auto-pushes).
 
 For multi-session work, explicitly invoke `/checkpointed-code-audit` to write a read-only audit spec, then `/checkpointed-slice-executor` to plan and execute approved slices. [Code audit skill](../shared/skills/checkpointed-code-audit/SKILL.md) · [Slice executor skill](../shared/skills/checkpointed-slice-executor/SKILL.md)
@@ -74,12 +77,12 @@ agent-config/antigravity/
 │   ├── global-hooks.json                # Global SessionStart hook (zero-copy convention discovery)
 │   └── scripts/
 │       ├── repo_map.py                  # Optional standalone public symbol map CLI (AGY_REPO_MAP=0 disables)
-│       └── session_start.sh             # Emits startup status and fixed convention-presence labels
+│       └── session_start.sh             # Emits startup status, convention-presence labels & active harness mode
 ├── mcp/
 │   ├── mcp_config.json                  # Path-agnostic filesystem MCP server template
 │   └── mcp_config.example.json          # Pinned MCP server example for root ../setup.sh
 ├── settings/settings.json               # Orchestrator (Neon), auto mode, sandbox, Deny > Ask > Allow
-├── skills/                              # 6 dedicated AGY skills + 7 from ../shared/skills/ (13 installed links)
+├── skills/                              # 6 dedicated AGY skills + 13 from ../shared/skills/ (19 installed links)
 │   ├── commit/SKILL.md                  # Repo-convention-first commit, secret/test gate & body rules
 │   ├── design-spec/SKILL.md             # Brainstorming, 3-assumption stress test & spec verification
 │   ├── in-your-own-words/SKILL.md       # Explicit /in-your-own-words goal restatement skill
@@ -115,15 +118,21 @@ agent-config/antigravity/
 
 ## Uninstall / Rollback
 
-To unlink global configurations (restoring any `.bak` backups created by `setup.sh` manually if desired):
+When installed via root `../setup.sh`, roll back a specific run using its printed backup directory:
+
+```bash
+../setup.sh --rollback "$backup_dir"
+```
+
+To manually unlink global Antigravity configurations:
 
 ```bash
 rm -f ~/.gemini/antigravity-cli/settings.json \
       ~/.gemini/config/mcp_config.json \
       ~/.gemini/config/hooks.json \
-      ~/.gemini/config/skills \
+      ~/.gemini/config/skills/* \
       ~/.gemini/config/rules \
-      ~/.gemini/config/agents
+      ~/.gemini/config/agents && rmdir ~/.gemini/config/skills
 ```
 
 ---
