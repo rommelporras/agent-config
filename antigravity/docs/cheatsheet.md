@@ -27,20 +27,22 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 
 ---
 
-## 2. Quality, Spec & Git Skills (`19` Installed: `6` Dedicated + `13` Shared)
+## 2. Quality, Spec & Git Skills (`20` Installed: `6` Dedicated + `14` Shared)
+
+For lifecycle order, `"use X, not Y"` tie-breakers, and copy-paste example prompts, see the [Skills & Workflows Guide](skills-guide.md).
 
 | Tool / Command | When to Use | What It Does |
 |---|---|---|
 | `code-auditor` | Before finishing `>= 3`-file or risky changes | Read-only `pro` agent (`sandbox`) for diff audits, linters, tests & Spec Review. |
 | `upgrade-provenance-reviewer`, `state-transition-reviewer`, `delivery-boundary-reviewer` | Persisted-data/upgrade, lock/limit/async, or boundary changes | Subagent-only (`mainAgent: false`, `inherit`, `sandbox`) specialist reviewers running isolated temp-dir fixtures. |
 | `milestone-signoff` (`/milestone-signoff`) | Before review handoffs or release signoff | Pins candidate SHA/diff, runs baseline + independent checks, records `[runtime]`/`[code inspection]` table & mode-aware handoff prompt. |
-| `investigate-first` | Unknown causes, intermittent failures, or regressions | Gathers evidence and ranks hypotheses before changing product code. [Skill](../../shared/skills/investigate-first/SKILL.md) |
+| `investigate-first` | Unknown causes, regressions, or `why` history questions | Checks git/PR history first, ranks hypotheses, and falsifies repeated failed premises before edits. [Skill](../../shared/skills/investigate-first/SKILL.md) |
 | `surgical-patch` | Bug fixes or small behavior changes | Writes a failing regression test first and patches at the narrowest responsible layer. [Skill](../../shared/skills/surgical-patch/SKILL.md) |
-| `safe-refactor` | Extraction, consolidation, or structural cleanup | Brackets behavior-preserving structural edits with before/after verification. [Skill](../../shared/skills/safe-refactor/SKILL.md) |
 | `migration` | Schema, data, API, protocol, or config transitions | Maps compatibility windows, forward paths, and rollback proof before editing. [Skill](../../shared/skills/migration/SKILL.md) |
 | `spec-plan-critic` | Before implementing a spec or multi-step plan | Read-only critique for missing edge cases, naming/layout semantics, ordering & verification gaps. [Skill](../../shared/skills/spec-plan-critic/SKILL.md) |
-| `semantic-review-refactor` | Read-only semantic review of code or diffs | Separates required defects (Tier 1-2) from optional readability notes (Tier 3-4) with `file:line` evidence. [Skill](../../shared/skills/semantic-review-refactor/SKILL.md) |
-| `no-comments` (`/no-comments`) | Post-refactor or comment/suppression cleanup | Audits comments and lint/type suppressions (`KILL`, `FIX ROOT`, `ENCODE & DELETE`, `KEEP`) with before/after verification gates. |
+| `diff-review` (`/diff-review`) | Read-only review of code or diffs | Separates required defects (Tier 1-2) from optional readability notes (Tier 3-4) with `file:line` evidence. [Skill](../../shared/skills/diff-review/SKILL.md) |
+| `blast-radius` (`/blast-radius`) | Small or risky diff with hidden downstream impact | Traces breakage outside the diff and proves the core safety fact by running code. [Skill](../../shared/skills/blast-radius/SKILL.md) |
+| `no-comments` (`/no-comments`) | Post-refactor or comment/suppression cleanup | Audits comments and lint/type suppressions (`KILL`, `FIX ROOT`, `ENCODE & DELETE`, `REVIEW`, `KEEP`). [Skill](../../shared/skills/no-comments/SKILL.md) |
 | `go-systems-security` | Go systems, CLI, `net/http`, FS/Git confinement | Enforces `openat`/`statfs` FD-bound checks, locking, offline Git bounds & loopback HTTP isolation. |
 | `python-systems-sre` | Python 3.12+ CLI, AWS/cloud SRE, standalone scripts, localhost FastAPI | Enforces `uv`-only packaging, headless core boundaries, `ruff`/`mypy`, Boto3/SSO resilience & loopback UI guards. |
 | `react-vite-ts` | React 19 + TypeScript + Vite SPA work | Enforces untrusted Markdown/diff safety, runtime API guards, devtool UX, a11y & compiled-bundle Playwright checks. |
@@ -52,7 +54,8 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | `handoff` (`/handoff`) | Before switching agents/harnesses or quota pause | Writes concise repo-root `HANDOFF.md` (< 60 lines), syncs checklists & outputs 1-line mode-aware resume prompt. |
 | `ship` (`/ship`) | Landing `feature/*` or releasing on `main` | Pushes `feature/*`, creates/merges PR on green CI, or bumps SemVer, `CHANGELOG.md`, tag & GitHub Release. |
 | `/learn` | Right after a single correction | Interactive AGY command creating a propose-only rule/skill diff (`learning_proposal.md`). |
-| `retro` skill | End of a friction-heavy session / weekly | Propose-only audit of `transcript.jsonl` (`analyze_usage.py` cache/token/waste report), permissions, planner routing & rule bloat. |
+| `retro` skill | End of a friction-heavy session / weekly | Propose-only audit of `transcript.jsonl` (`analyze_usage.py`), permissions, planner routing, and rule bloat (`prose-ablation.md`). |
+| `correct` (`/correct`) | Recurring mistakes inside a target repository | Mines git/review history and prevents mistake classes via architecture, types/lints/CI, tests, then docs. [Skill](../../shared/skills/correct/SKILL.md) |
 | `/ponytail` (`lite\|full\|ultra`) *(optional `ponytail` plugin)* | Everyday implementation | Keeps diffs minimal (`full` default); `ultra` pushes back on bloat. |
 | `/ponytail-review`, `-audit`, `-debt` *(optional `ponytail` plugin)* | Diff review / cleanup / tech debt | Reviews correctness & bloat, audits whole repos, or lists `shortcut:` debt. |
 

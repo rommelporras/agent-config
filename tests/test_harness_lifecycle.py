@@ -221,14 +221,14 @@ class HarnessLifecycleTests(InstallerFixture):
                 rule.resolve(strict=True),
             )
 
-        # Per-skill symlinks (claude/skills/* + shared/skills/* -> 16 total)
-        # and AGY skills (6 + 13 -> 19 total).
+        # Per-skill symlinks (claude/skills/* + shared/skills/* -> 17 total)
+        # and AGY skills (6 + 14 -> 20 total).
         self.assertTrue((claude_dir / "skills").is_dir())
         self.assertFalse((claude_dir / "skills").is_symlink())
         claude_skill_links = [p for p in (claude_dir / "skills").iterdir() if p.is_symlink()]
-        self.assertEqual(len(claude_skill_links), 16)
+        self.assertEqual(len(claude_skill_links), 17)
         agy_skill_links = [p for p in (self.home / ".gemini/config/skills").iterdir() if p.is_symlink()]
-        self.assertEqual(len(agy_skill_links), 19)
+        self.assertEqual(len(agy_skill_links), 20)
         for skill_root in (self.checkout / "claude/skills", self.checkout / "shared/skills"):
             for skill in skill_root.iterdir():
                 if skill.is_dir():
@@ -342,8 +342,8 @@ class HarnessLifecycleTests(InstallerFixture):
     def test_all_three_harnesses_converge_with_expected_skill_counts(self):
         self.assert_success("--harnesses", "antigravity,codex,claude")
         self.assertEqual(self.run_setup("--check", "--harnesses", "antigravity,codex,claude").returncode, 0)
-        self.assertEqual(len(list((self.home / ".gemini/config/skills").iterdir())), 19)
-        self.assertEqual(len(list((self.home / ".agents/skills").iterdir())), 13)
-        self.assertEqual(len(list((self.home / ".claude/skills").iterdir())), 16)
+        self.assertEqual(len(list((self.home / ".gemini/config/skills").iterdir())), 20)
+        self.assertEqual(len(list((self.home / ".agents/skills").iterdir())), 14)
+        self.assertEqual(len(list((self.home / ".claude/skills").iterdir())), 17)
         self.assert_success("--rollback", self.get_backup())
         self.assertFalse((self.home / ".claude").exists())

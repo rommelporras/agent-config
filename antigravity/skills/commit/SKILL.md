@@ -4,6 +4,7 @@ description: >-
   Create a git commit matching repository commit conventions with branch/hook safety
   checks, secret and attribution scans, repo-aware verification gates, and mandatory
   commit bodies for non-trivial changes. Use when the user explicitly asks to commit.
+  Don't use for pushing, opening PRs, or cutting releases (use ship).
 ---
 
 # Git Commit Skill

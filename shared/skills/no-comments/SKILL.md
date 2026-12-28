@@ -5,6 +5,7 @@ description: >-
   suppressions, encoding real internal constraints into types, assertions, or
   tests. Triggered via /no-comments, "strip/audit comments", "clean up comment
   bloat", or post-refactor hygiene on target files or a git diff.
+  Don't use for auditing agent-facing Markdown rules or docs (use retro).
 ---
 
 # No-Comments Audit (`/no-comments` / `$no-comments`)
@@ -31,6 +32,8 @@ Every comment costs context tokens on every future read and rots silently unless
      - When a comment warns `"IMPORTANT"`, `"do not remove"`, or `"must match X"`, trace callers and `git log -S` to verify whether the invariant still holds.
      - Add or offer the cheapest automated enforcement (type signature, assertion, unit test, or lint check). Once it passes, delete redundant prose.
      - Never delete a true safety, TOCTOU, or ordering invariant *before* its automated check exists; if encoding is out of scope, leave it intact and report it open.
+   - **`REVIEW` (Unverified External Claims)**:
+     - When a comment claims a rule of an external dependency, platform, vendor, or protocol that cannot be confirmed or refuted from source/docs, do not delete it—leave it intact and quote it verbatim under `REVIEW` with the rule it claims.
    - **`KEEP` (Protected & Non-Obvious Rationale)**:
      - Shebangs, legal copyright headers, PEP 723 `# /// script` headers, behavior-changing compiler/generator directives (e.g., `//go:build`, `//go:generate`, `//go:embed`, `# shellcheck source=...`—not lint/type suppressions, which follow `FIX ROOT`), and required public API docstrings/`go doc` summaries (trimmed of filler).
      - 1–2 line notes on external constraints we cannot change: hardware/OS/TOCTOU hazards, upstream cloud/CLI hook contracts (e.g., STDOUT injection and exit-code semantics), API quirks/limits, and RFC/protocol edge cases.
@@ -43,5 +46,6 @@ Summarize the audit concisely with exact `file:line` citations:
 - **Comments deleted (`KILL`)**: count and files.
 - **Suppressions eliminated (`FIX ROOT`)**: rule codes removed and root fixes applied.
 - **Constraints encoded (`ENCODE & DELETE`)**: checks/tests/types added (plus any true invariants left open as out of scope).
+- **Unverified external claims (`REVIEW`)**: comments retained pending external verification and the rule each claims.
 - **Kept notes (`KEEP`)**: external-constraint notes retained and why.
 - **Verification**: baseline and post-edit test/lint commands and results.

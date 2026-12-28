@@ -4,7 +4,7 @@ description: >-
   Global shipping and release workflow invoked via /ship or $ship. Lands a
   verified feature/* branch via PR and CI merge, then manages SemVer bumping,
   version-file sync, Keep a Changelog updates, annotated git tags, and GitHub
-  Releases on main.
+  Releases on main. Don't use for creating local commits only (use commit).
 ---
 
 # Ship & Release (`/ship` / `$ship`)

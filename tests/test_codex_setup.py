@@ -176,16 +176,17 @@ class TestCodexConfigOwnership(InstallerFixture):
 
         skills_root = REPO_ROOT / "shared/skills"
         expected_skills = {
+            "blast-radius",
             "checkpointed-code-audit",
             "checkpointed-slice-executor",
+            "correct",
+            "diff-review",
             "go-systems-security",
             "handoff",
             "investigate-first",
             "migration",
             "no-comments",
             "python-systems-sre",
-            "safe-refactor",
-            "semantic-review-refactor",
             "ship",
             "spec-plan-critic",
             "surgical-patch",
@@ -200,7 +201,7 @@ class TestCodexConfigOwnership(InstallerFixture):
             match = re.match(r"^---\s*\n(.*?)\n---\s*\n", skill_md.read_text(encoding="utf-8"), re.DOTALL)
             self.assertIsNotNone(match, f"Missing frontmatter in {skill_md}")
 
-        for ref_skill in ("spec-plan-critic", "semantic-review-refactor"):
+        for ref_skill in ("spec-plan-critic", "diff-review"):
             refs = skills_root / ref_skill / "references"
             self.assertTrue(refs.is_symlink(), f"Expected symlinked references in {ref_skill}")
             resolved = refs.resolve(strict=True)
@@ -234,7 +235,7 @@ class TestCodexConfigOwnership(InstallerFixture):
             self.skipTest("PyYAML not installed")
         skills = sorted(p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir())
         expected_ui_skills = {
-            "investigate-first", "migration", "safe-refactor", "surgical-patch",
+            "investigate-first", "migration", "surgical-patch",
             *CHECKPOINT_SKILL_TEMPLATES,
         }
         actual_ui_skills = set()
@@ -398,6 +399,51 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assertEqual((agents_dir / "explorer.toml").read_bytes(), RETIRED_EXPLORER_TOML)
         self.assertTrue((skills_dir / "lean-build").is_symlink())
         self.assertTrue((skills_dir / "verify-and-stop").is_symlink())
+
+    def test_retires_safe_refactor_and_semantic_review_across_harnesses(self):
+        agy_skills = self.home / ".gemini/config/skills"
+        codex_skills = self.home / ".agents/skills"
+        claude_skills = self.home / ".claude/skills"
+        for d in (agy_skills, codex_skills, claude_skills):
+            d.mkdir(parents=True)
+
+        custom_target = self.home / "custom-safe-refactor"
+        custom_target.mkdir()
+
+        retired_links = [
+            (agy_skills / "safe-refactor", self.checkout / "shared/skills/safe-refactor"),
+            (agy_skills / "semantic-review-refactor", self.checkout / "shared/skills/semantic-review-refactor"),
+            (codex_skills / "safe-refactor", self.checkout / "shared/skills/safe-refactor"),
+            (codex_skills / "semantic-review-refactor", self.checkout / "shared/skills/semantic-review-refactor"),
+            (claude_skills / "safe-refactor", self.checkout / "shared/skills/safe-refactor"),
+            (claude_skills / "semantic-review-refactor", self.checkout / "shared/skills/semantic-review-refactor"),
+        ]
+        for link, target in retired_links:
+            link.symlink_to(target)
+
+        custom_link = codex_skills / "custom-keep"
+        custom_link.symlink_to(custom_target)
+        check_res = self.run_setup("--check", "--harnesses", "antigravity,codex,claude")
+        self.assertEqual(check_res.returncode, 2, check_res.stdout + check_res.stderr)
+        self.assertEqual(check_res.stdout.count("RETIRE_SYMLINK"), 6)
+
+        self.assert_success("--harnesses", "antigravity,codex,claude")
+        for link, _ in retired_links:
+            self.assertFalse(link.is_symlink(), f"Expected retired symlink removed: {link}")
+        self.assertTrue(custom_link.is_symlink())
+        self.assertEqual(self.run_setup("--check", "--harnesses", "antigravity,codex,claude").returncode, 0)
+
+        self.assert_success("--rollback", self.get_backup())
+        for link, target in retired_links:
+            self.assertTrue(link.is_symlink(), f"Expected retired symlink restored: {link}")
+            self.assertEqual(link.readlink(), target)
+
+        # Pointing safe-refactor at a custom external directory must not be retired.
+        (agy_skills / "safe-refactor").unlink()
+        (agy_skills / "safe-refactor").symlink_to(custom_target)
+        self.assert_success("--harnesses", "antigravity,codex,claude")
+        self.assertTrue((agy_skills / "safe-refactor").is_symlink())
+        self.assertEqual((agy_skills / "safe-refactor").readlink(), custom_target)
 
     def test_retirement_preserves_role_with_custom_permissions(self):
         self.assert_success(env_overrides=self.CODEX_ENV)

@@ -1,6 +1,6 @@
 ---
 name: surgical-patch
-description: Fix bugs and small behavior changes at the narrowest responsible layer. Use when regression proof, preserved surrounding behavior, and task-relevant tests matter.
+description: Fix bugs and small behavior changes at the narrowest responsible layer. Use when regression proof, preserved surrounding behavior, and task-relevant tests matter. Don't use for unknown root causes needing read-only diagnosis first (use investigate-first).
 ---
 
 # Surgical patch
@@ -10,6 +10,7 @@ Write a failing regression test before fixing a bug or changing behavior. Exerci
 - **Proof of Red**: Run the new regression test on unpatched code (or assert a discriminating secondary invariant such as `MalformedLines == 0`) and observe it fail before applying the fix.
 - **Real-producer fixtures**: Test cross-package consumers against the real producer instead of simplified mocks or stubs.
 - Trace symptom to responsible mechanism.
+- **Attack the premise**: After 2 failed fixes sharing one premise, stop patching, write the shared premise down, and test it directly before a 3rd attempt.
 - Change narrowest layer that owns incorrect behavior.
 - Preserve unrelated behavior and user changes.
 - Avoid cleanup, renaming, and abstraction outside fix.

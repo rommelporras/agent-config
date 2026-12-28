@@ -991,23 +991,24 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertEqual(
             shared_skill_dirs,
             [
+                "blast-radius",
                 "checkpointed-code-audit",
                 "checkpointed-slice-executor",
+                "correct",
+                "diff-review",
                 "go-systems-security",
                 "handoff",
                 "investigate-first",
                 "migration",
                 "no-comments",
                 "python-systems-sre",
-                "safe-refactor",
-                "semantic-review-refactor",
                 "ship",
                 "spec-plan-critic",
                 "surgical-patch",
             ],
         )
         self.assertFalse((MONOREPO_ROOT / "codex" / "skills").exists())
-        for promoted_ref_skill in ("spec-plan-critic", "semantic-review-refactor"):
+        for promoted_ref_skill in ("spec-plan-critic", "diff-review"):
             ref_link = MONOREPO_ROOT / "shared" / "skills" / promoted_ref_skill / "references"
             self.assertTrue(ref_link.is_symlink())
             self.assertEqual(os.readlink(ref_link), "../../references")
@@ -1035,6 +1036,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             MONOREPO_ROOT / "shared" / "skills" / "python-systems-sre/references/fastapi-loopback-ui.md",
             PROJECT_ROOT / "skills" / "react-vite-ts/references/untrusted-ui-and-api.md",
             PROJECT_ROOT / "skills" / "react-vite-ts/references/devtool-ux-and-a11y.md",
+            PROJECT_ROOT / "skills" / "retro/references/prose-ablation.md",
         ):
             self.assertTrue(ref_path.is_file(), f"Missing skill reference: {ref_path}")
             self.assertGreater(len(ref_path.read_text(encoding="utf-8").strip()), 100)
@@ -1047,6 +1049,16 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             self.assertIn(marker, signoff_text)
         retro_text = (PROJECT_ROOT / "skills" / "retro" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("analyze_usage.py", retro_text)
+        self.assertNotIn("commit directly to `main`", retro_text)
+        self.assertIn("feature/*", retro_text)
+        self.assertIn("prose-ablation.md", retro_text)
+        workflow_text = (PROJECT_ROOT / ".agents" / "rules" / "antigravity-workflow.md").read_text(encoding="utf-8")
+        self.assertIn("/boost", workflow_text)
+        self.assertIn("Attack the premise", workflow_text)
+        no_comments_text = (MONOREPO_ROOT / "shared" / "skills" / "no-comments" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("REVIEW", no_comments_text)
+        investigate_text = (MONOREPO_ROOT / "shared" / "skills" / "investigate-first" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("Attack the premise", investigate_text)
 
     def test_markdown_links_fences_and_public_privacy(self) -> None:
         md_files = (

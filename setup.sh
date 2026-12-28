@@ -328,6 +328,11 @@ init_managed_paths() {
       skill_name="$(basename "${skill_dir}")"
       SYMLINK_PAIRS+=("${skill_dir}|${AGY_SKILLS_PARENT}/${skill_name}")
     done
+
+    RETIRED_SYMLINKS+=(
+      "${REPO_ROOT}/shared/skills/safe-refactor|${AGY_SKILLS_PARENT}/safe-refactor"
+      "${REPO_ROOT}/shared/skills/semantic-review-refactor|${AGY_SKILLS_PARENT}/semantic-review-refactor"
+    )
   fi
 
   if [ "${HARNESS_CODEX}" = true ]; then
@@ -342,9 +347,13 @@ init_managed_paths() {
       "${REPO_ROOT}/codex/agents/reviewer.toml|${CODEX_AGENTS_PARENT}/reviewer.toml"
     )
 
-    RETIRED_SYMLINKS=(
+    RETIRED_SYMLINKS+=(
       "${REPO_ROOT}/codex/skills/lean-build|${HOME}/.agents/skills/lean-build"
       "${REPO_ROOT}/codex/skills/verify-and-stop|${HOME}/.agents/skills/verify-and-stop"
+      "${REPO_ROOT}/shared/skills/safe-refactor|${HOME}/.agents/skills/safe-refactor"
+      "${REPO_ROOT}/shared/skills/semantic-review-refactor|${HOME}/.agents/skills/semantic-review-refactor"
+      "${REPO_ROOT}/codex/skills/safe-refactor|${HOME}/.agents/skills/safe-refactor"
+      "${REPO_ROOT}/codex/skills/semantic-review-refactor|${HOME}/.agents/skills/semantic-review-refactor"
     )
 
     RETIRED_COPIES=(
@@ -386,6 +395,11 @@ init_managed_paths() {
       fi
       SYMLINK_PAIRS+=("${skill_dir}|${CLAUDE_SKILLS_PARENT}/${skill_name}")
     done
+
+    RETIRED_SYMLINKS+=(
+      "${REPO_ROOT}/shared/skills/safe-refactor|${CLAUDE_SKILLS_PARENT}/safe-refactor"
+      "${REPO_ROOT}/shared/skills/semantic-review-refactor|${CLAUDE_SKILLS_PARENT}/semantic-review-refactor"
+    )
   fi
 }
 
