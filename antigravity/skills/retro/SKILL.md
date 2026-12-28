@@ -4,7 +4,8 @@ description: >-
   Propose-only session retrospective and harness audit. Triggers on "retro",
   "self-review", "debrief", "reflect", "session audit", "what went wrong",
   "postmortem", "audit my config", or "review this session" to analyze transcripts,
-  permissions, planner routing, rule bloat, and skill gaps.
+  permissions, planner routing, rule bloat, and skill gaps. Don't use for fixing
+  recurring codebase mistakes inside a target repo (use correct).
 ---
 
 # Session Retrospective (`retro`)
@@ -21,7 +22,7 @@ Analyze how this session (or a recent transcript) ran against your Antigravity C
 - **Planner & Orchestration**: Should `Orchestrator (Neon)` have flipped to `Argon` (`/model`), used `/plan`, or delegated to `research`, `code-auditor`, or `run_workflow`?
 - **Permission & Sandbox Friction**: Repeated `ask` prompts on safe commands or overly broad `allow` rules in `settings.json`.
 - **Verification & Failures**: Errors (`status: "ERROR"` in transcript), retries, skipped test/lint gates, or bug fixes committed alongside their regression test in one pass without observing Red first.
-- **Rule & Skill Gaps vs. Bloat**: Missing workflow triggers vs. rules to condense/delete so every rule file stays `<= 24,000` bytes, the config repo's combined always-on rules stay `< 4,000` tokens, and total active rules stay well within AGY's `20,000`-token `defaultRulesBudget`.
+- **Rule & Skill Gaps vs. Bloat**: Missing workflow triggers vs. rules to condense/delete so every rule file stays `<= 24,000` bytes, the config repo's combined always-on rules stay `< 4,000` tokens, and total active rules stay well within AGY's `20,000`-token `defaultRulesBudget`. Classify each audited rule claim three ways: *restates code/types/linters* (delete), *mechanically enforceable* (promote to a type, lint, test, `settings.json`, or `hooks.json` and remove duplicate prose), or *irreducible judgment call* (keep concise)—never delete operational, runtime, or security rules until verified enforcing code exists. For multi-file prose audits or surviving prose, use [prose-ablation.md](./references/prose-ablation.md).
 - **Positive Patterns**: Note up to 1 effective workflow pattern worth preserving.
 
 ## 3. Guardrails (Strict)
@@ -33,4 +34,4 @@ Analyze how this session (or a recent transcript) ran against your Antigravity C
 ## 4. Output & Execution
 1. Present a concise ranked summary (`Target` · `Observed` · `Root Cause` · `Proposed Change`).
 2. Remind the user that single immediate corrections can also be captured interactively with `/learn`.
-3. Only if the user approves specific items, apply minimal edits to the config repository, verify with `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, and commit directly to `main` via the `commit` skill (never auto-push).
+3. Only if the user approves specific items, apply minimal edits in the config repository on a `feature/*` branch, verify with `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, commit via the `commit` skill, and deliver via a GitHub PR per `shared/AGENTS.md` (never direct-commit to `main` or auto-push).

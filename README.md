@@ -48,7 +48,7 @@ agent-config/
 ├── shared/
 │   ├── AGENTS.md           # Global engineering, naming, testing, and security standards
 │   ├── references/         # On-demand stack naming/layout and verification guides
-│   └── skills/             # 13 shared skills linked per-skill into active harnesses
+│   └── skills/             # 14 shared skills linked per-skill into active harnesses
 ├── antigravity/            # Antigravity rules, agents, hooks, MCP templates, and 6 skills
 ├── codex/                  # Codex AGENTS.md link and reviewer role (uses shared/skills/)
 ├── claude/                 # Opt-in Claude Code config, fail-closed hooks, agents, and 3 skills
@@ -61,8 +61,8 @@ Skills are linked individually (never as a whole-directory symlink) so project-l
 ## Skills
 
 **Shared across all active harnesses (`shared/skills/`):**
-- *Engineering*: `go-systems-security`, `python-systems-sre`, `surgical-patch`, `safe-refactor`, `migration`, `investigate-first`
-- *Review & Audit*: `spec-plan-critic`, `semantic-review-refactor`, `no-comments`, `checkpointed-code-audit`, `checkpointed-slice-executor`
+- *Engineering*: `go-systems-security`, `python-systems-sre`, `surgical-patch`, `migration`, `investigate-first`, `correct`
+- *Review & Audit*: `spec-plan-critic`, `diff-review`, `blast-radius`, `no-comments`, `checkpointed-code-audit`, `checkpointed-slice-executor`
 - *Workflow*: `handoff`, `ship`
 
 **Harness-specific extras:**
@@ -91,6 +91,7 @@ Note: AI agents running inside this repo must follow the `agy` CLI restriction i
 
 - [shared/AGENTS.md](shared/AGENTS.md) — Shared engineering and security standards
 - [harnesses.env.example](harnesses.env.example) — Local active-harness template
+- [Skills Guide](antigravity/docs/skills-guide.md) — When and how to use each skill, tie-breakers, and prompt examples
 - [antigravity/README.md](antigravity/README.md) · [Cheatsheet](antigravity/docs/cheatsheet.md) · [Architecture & Safety](antigravity/docs/architecture-and-safety.md) · [Desktop App](antigravity/docs/desktop-app.md) · [Desktop Permissions](antigravity/docs/desktop-permissions.md)
 - [claude/README.md](claude/README.md) — Opt-in Claude Code setup and security hooks
 - [codex/AGENTS.md](codex/AGENTS.md) — Codex instructions link

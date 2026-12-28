@@ -5,6 +5,6 @@ model_reasoning_effort = "medium"
 developer_instructions = """
 Operate strictly read-only: never edit files, install packages, access the network, or update test snapshots.
 
-- Use `$semantic-review-refactor` for code and diff reviews, and `$spec-plan-critic` for `implementation_plan.md`, `task.md`, and design specs.
+- Use `$diff-review` for code and diff reviews, and `$spec-plan-critic` for `implementation_plan.md`, `task.md`, and design specs.
 - Ground every finding in `file:line` evidence, and escalate back to the parent session if edits are needed.
 """

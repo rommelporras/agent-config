@@ -44,6 +44,7 @@ How **Antigravity Orchestrator** works, which model or orchestration tier to cho
 |---|---|---|
 | **New feature / script / TDD suite** | `Orchestrator (Neon)` | Default; Neon plans boundaries + test cases, Hydrogen implements and verifies. |
 | **Shared base module / tricky refactor** | `Orchestrator (Argon)` | Flip Planner to `Argon` via `/model` + `Tab`; catches subtle caller regressions upfront. |
+| **One deep, slippery bug with a real check** | `/boost` | Runs iterative implement, challenge, and verify rounds on a single tightly coupled problem. |
 | **Pre-commit audit or spec review** | `code-auditor` (`pro`, `sandbox`) | Read-only second pair of eyes that cannot modify files. |
 | **Targeted invariant/boundary review** | `upgrade-provenance-reviewer` / `state-transition-reviewer` / `delivery-boundary-reviewer` | Pass exact SHA/diff, spec sections, prior finding & expected outcome; runs isolated temp-dir fixtures. |
 | **Mechanical `ruff`/`mypy` convergence** | `Gemini 4 Hydrogen (Medium)` | Skip planner overhead for pure syntax/type fix loops. |

@@ -3,7 +3,8 @@ name: spec-plan-critic
 description: >-
   Read-only critique of implementation_plan.md, task.md, and design specs for
   missing edge cases, naming/layout semantics, safe task ordering, verification
-  criteria, and unnecessary abstractions.
+  criteria, and unnecessary abstractions. Don't use for reviewing code diffs
+  (use diff-review).
 ---
 
 # Spec & Plan Critic

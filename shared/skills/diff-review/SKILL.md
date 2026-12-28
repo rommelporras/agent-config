@@ -1,11 +1,13 @@
 ---
-name: semantic-review-refactor
+name: diff-review
 description: >-
-  Read-only semantic code review separating required defects (Tier 1-2) from
-  optional readability recommendations (Tier 3-4) with file:line evidence.
+  Read-only Tier 1-4 code and diff review separating required defects (Tier 1-2)
+  from optional readability notes (Tier 3-4) with file:line evidence. Don't use
+  for spec/plan critiques (use spec-plan-critic) or run-to-prove downstream
+  breakage checks (use blast-radius).
 ---
 
-# Semantic Review
+# Diff Review
 
 Strictly **read-only**. Inspect code and diff context before judging, cite `file:line` for every finding, and never invent nitpicks.
 
@@ -16,7 +18,7 @@ Strictly **read-only**. Inspect code and diff context before judging, cite `file
 - **Tier 3: Refactor** — Readability, cohesion, or naming issues checked against [stack-naming-and-layout.md](references/stack-naming-and-layout.md), plus redundant or self-narrating comments on self-describing code. Treat deep nesting, `> 300`-line files, and naming preferences as investigation signals, never arbitrary split mandates.
 - **Tier 4: Nit** — Minor local clarity tweaks.
 
-Omit empty tiers. Escalate back to the parent session or hand off to `$surgical-patch` / `$safe-refactor` when edits are needed.
+Omit empty tiers. Escalate back to the parent session or hand off to `$surgical-patch` when edits are needed.
 
 ## Non-Mutating Verification Rules
 
