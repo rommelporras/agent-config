@@ -9,7 +9,7 @@ description: >-
 
 # Checkpointed Slice Executor
 
-Run only on explicit invocation. Default to Plan Only until the user approves the current plan and its decisions. Follow [safe-refactor](../../../codex/skills/safe-refactor/SKILL.md) and [surgical-patch](../../../codex/skills/surgical-patch/SKILL.md) from the resolved skill directory in either harness. Optional independent diff checks use existing reviewer roles.
+Run only on explicit invocation. Default to Plan Only until the user approves the current plan and its decisions. Follow [safe-refactor](../safe-refactor/SKILL.md) and [surgical-patch](../surgical-patch/SKILL.md) from the active harness skills directory. Optional independent diff checks use existing reviewer roles.
 
 ## Mode A — Plan Only
 

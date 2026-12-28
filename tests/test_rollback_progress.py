@@ -6,6 +6,8 @@ from test_codex_setup import InstallerFixture
 
 
 class RollbackProgressTests(InstallerFixture):
+    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+
     def install_shim(self, name, body):
         directory = self.checkout / "test-bin"
         directory.mkdir(exist_ok=True)
@@ -18,7 +20,7 @@ class RollbackProgressTests(InstallerFixture):
         role = self.home / ".codex/agents/reviewer.toml"
         role.parent.mkdir(parents=True)
         role.write_text("original\n")
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
 
         role.write_text("my edit\n")
@@ -58,7 +60,7 @@ class RollbackProgressTests(InstallerFixture):
         self.assertFalse(generated.exists())
 
     def test_progress_publish_failure_stops_without_marking_complete(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
         env = self.install_shim(
             "mv",
@@ -78,7 +80,7 @@ class RollbackProgressTests(InstallerFixture):
         role = self.home / ".codex/agents/reviewer.toml"
         role.parent.mkdir(parents=True)
         role.write_text("original role\n")
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
         original = next((backup / "items").glob("*_reviewer.toml"))
         saved = self.home / "saved-original"

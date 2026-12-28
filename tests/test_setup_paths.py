@@ -5,17 +5,22 @@ from test_codex_setup import InstallerFixture
 
 
 class SetupPathTests(InstallerFixture):
+    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+
     def test_external_codex_home_is_rejected_before_install(self):
         external = self.checkout.parent / "external"
         for args in [("--dry-run",), ("--check",), ()]:
             with self.subTest(args=args):
-                result = self.run_setup(*args, env_overrides={"CODEX_HOME": str(external)})
+                result = self.run_setup(
+                    *args,
+                    env_overrides={**self.CODEX_ENV, "CODEX_HOME": str(external)},
+                )
                 self.assertEqual(result.returncode, 1)
                 self.assertFalse(external.exists())
                 self.assertEqual(list(self.home.iterdir()), [])
 
     def test_redirected_grandparent_rejected_before_rollback(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
         actual = self.home / ".agents"
         relocated = self.checkout.parent / "relocated"
@@ -33,14 +38,16 @@ class SetupPathTests(InstallerFixture):
         (self.home / ".agents").symlink_to(redirected, target_is_directory=True)
         for args in [("--dry-run",), ("--check",), ()]:
             with self.subTest(args=args):
-                self.assertEqual(self.run_setup(*args).returncode, 1)
+                self.assertEqual(
+                    self.run_setup(*args, env_overrides=self.CODEX_ENV).returncode, 1
+                )
                 self.assertEqual(list(redirected.iterdir()), [])
 
     def test_redirected_rollback_controls_are_rejected_without_mutation(self):
-        self.assert_success()
+        self.assert_success(env_overrides=self.CODEX_ENV)
         backup = self.get_backup()
         role = self.home / ".codex/agents/reviewer.toml"
-        for name in ("manifest.tsv", "codex_home", ".rollback-done", ".rolled-back"):
+        for name in ("manifest.tsv", "active_harnesses", "codex_home", ".rollback-done", ".rolled-back"):
             control = backup / name
             original = control.read_bytes() if control.exists() else b""
             for link_kind in ("symlink", "hardlink"):

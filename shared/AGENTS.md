@@ -41,8 +41,8 @@
 - **Git safety**: Direct commits to `main` or `master` require explicit approval and must follow the repository's merge rules. Never `git reset --hard`, never force-push (`--force`, `-f`, `--force-with-lease`, `--force-if-includes`), and never include AI attribution in commits, code, or docs. For all non-trivial commits—including multi-slice implementation plans—use the detailed `commit` skill (`why` / `what` / verification body) and never use `caveman-commit` one-liners.
 
 ## 6. On-Demand Stack References
-- Naming & module layout idioms: `~/.agents/skills/spec-plan-critic/references/stack-naming-and-layout.md`
-- Language & browser verification gates: `~/.agents/skills/spec-plan-critic/references/stack-verification-gates.md`
+- Naming & module layout idioms: `spec-plan-critic/references/stack-naming-and-layout.md` (under `~/.gemini/config/skills/`, `~/.agents/skills/`, or `~/.claude/skills/`)
+- Language & browser verification gates: `spec-plan-critic/references/stack-verification-gates.md` (under the active harness skills directory)
 - When using this repository without the installed skills, both files are in `shared/references/` under the agent-config checkout.
 
 ## 7. Cross-Agent Continuity
