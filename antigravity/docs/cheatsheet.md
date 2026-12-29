@@ -27,7 +27,7 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 
 ---
 
-## 2. Quality, Spec & Git Skills (`20` Installed: `6` Dedicated + `14` Shared)
+## 2. Quality, Spec & Git Skills (`21` Installed: `6` Dedicated + `15` Shared)
 
 For lifecycle order, `"use X, not Y"` tie-breakers, and copy-paste example prompts, see the [Skills & Workflows Guide](skills-guide.md).
 
@@ -43,6 +43,7 @@ For lifecycle order, `"use X, not Y"` tie-breakers, and copy-paste example promp
 | `diff-review` (`/diff-review`) | Read-only review of code or diffs | Separates required defects (Tier 1-2) from optional readability notes (Tier 3-4) with `file:line` evidence. [Skill](../../shared/skills/diff-review/SKILL.md) |
 | `blast-radius` (`/blast-radius`) | Small or risky diff with hidden downstream impact | Traces breakage outside the diff and proves the core safety fact by running code. [Skill](../../shared/skills/blast-radius/SKILL.md) |
 | `no-comments` (`/no-comments`) | Post-refactor or comment/suppression cleanup | Audits comments and lint/type suppressions (`KILL`, `FIX ROOT`, `ENCODE & DELETE`, `REVIEW`, `KEEP`). [Skill](../../shared/skills/no-comments/SKILL.md) |
+| `humanizer` (`/humanizer`) | Human-facing docs, READMEs, guides, and prose | Strips AI writing tells and de-densifies prose while locking code, flags, tables, badges, and `#anchor` headings. [Skill](../../shared/skills/humanizer/SKILL.md) |
 | `go-systems-security` | Go systems, CLI, `net/http`, FS/Git confinement | Enforces `openat`/`statfs` FD-bound checks, locking, offline Git bounds & loopback HTTP isolation. |
 | `python-systems-sre` | Python 3.12+ CLI, AWS/cloud SRE, standalone scripts, localhost FastAPI | Enforces `uv`-only packaging, headless core boundaries, `ruff`/`mypy`, Boto3/SSO resilience & loopback UI guards. |
 | `react-vite-ts` | React 19 + TypeScript + Vite SPA work | Enforces untrusted Markdown/diff safety, runtime API guards, devtool UX, a11y & compiled-bundle Playwright checks. |

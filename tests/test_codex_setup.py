@@ -183,6 +183,7 @@ class TestCodexConfigOwnership(InstallerFixture):
             "diff-review",
             "go-systems-security",
             "handoff",
+            "humanizer",
             "investigate-first",
             "migration",
             "no-comments",
