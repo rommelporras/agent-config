@@ -1,204 +1,469 @@
-# Design: Cross-Session Brain Audit & Strict 4k Rule Budget Gate
+# Design: Cross-Session Transcript Sweep & Dual Always-On Rule Budget Gate
 
-**Status:** Draft (pending final skill name, open decisions below, and user approval)
-**Branch:** `feature/learn-brain-audit`
-**Working Skill Name:** `learn-brain-audit` (`.agents/skills/learn-brain-audit/`)
+**Status:** Draft — Critic-Audited Revision (pending Human Decisions #1–#3 and local laptop brain probe)
+**Branch:** `feature/learn-brain-audit` (Draft PR #14)
+**Working Skill Placeholder:** `.agents/skills/learn-brain-audit/` *(recommended rename to `brain-sweep` or `learn-sweep` in Human Decision #1 before implementation)*
 
 > [!IMPORTANT]
-> Do not implement product code, edit `settings.json`, or alter hooks until the final skill name, open decisions, and this design doc are approved.
+> Do not implement product code, edit hooks, modify `antigravity/settings/settings.json`, or alter tracked rules until the local laptop brain probe completes, Human Decisions #1–#3 are confirmed, and this design doc is approved.
 
-## Intent & Why
+## 1. Intent, Premise Check & Scope Split
 
-Antigravity's built-in `/learn` command already turns a single live session correction into a reviewable rule or skill proposal. The only friction point is having to remember to run `/learn` before closing an important window.
+Antigravity's built-in `/learn` command turns a single live session correction into a reviewable rule or skill proposal (`learning_proposal.md`), but only if you remember to invoke `/learn` before closing the window.
 
-This design removes that manual habit without weakening `agent-config`'s existing safety or budget guardrails:
+### Verified Baseline Reality
 
-1. Add a **repo-local, on-demand deep session-mining skill** (working name `learn-brain-audit`) that reads local transcripts across `~/.gemini/` (Desktop, CLI, and IDE), deduplicates against prior sweeps and existing `learning_proposal.md` artifacts, and files sanitized, actionable GitHub Issues so proposals can be reviewed or implemented later from a phone, AGY Cloud, or another device when quota is available.
-2. Enforce a **strict 4,000-token always-on rule budget gate** with a required written override justification before any bump (and a separate global vs. repo-combined readout), because the repository is currently at **~3,985 / 4,000 est. tokens** (~15 tokens of headroom).
+Running `estimate_tokens(text)` (`max(len(text) // 4, int(len(text.split()) * 1.33))` in `antigravity/tests/test_suite.py:167-169`) against the current branch shows virtually zero headroom for new always-on rules:
 
-## Goals, Non-Goals & Anti-Goals
+| File | Scope | Bytes | Raw Est. Tokens | Notes |
+|---|---|---:|---:|---|
+| `shared/AGENTS.md` | Global | 10,164 | 2,538 | ~64% of the 4,000-token combined budget |
+| `antigravity/.agents/rules/antigravity-workflow.md` | Global | 2,844 | 710 | `trigger: always_on` |
+| **Global subtotal (source)** | External repos | **13,008** | **3,248** | Deployed adds `128`-byte header (~32 est. tokens → **~3,280**) |
+| `antigravity/AGENTS.md` | `agent-config` only | 2,945 | 736 | Sole repo-local rule file |
+| **Combined total (source)** | Inside `agent-config` | **15,953** | **3,985 / 4,000** | `test_suite.py:933` uses `< 4000` → **`14` est. tokens (~56 chars)** left |
+| **Combined total (deployed)** | Inside `agent-config` | **16,081** | **4,017** | Includes `render_shared_rule()` header from `setup.sh:1042-1052` |
+
+Building a cross-session learning pipeline before fixing the rule-budget crunch creates a dead-end funnel: proposals have nowhere to land without immediately breaching `4,000` est. tokens.
+
+### Mandatory Scope Split **[DECIDED IN AUDIT]**
+
+Decouple delivery into **two independently reviewable PR slices** rather than one monolithic PR:
+
+1. **Slice 1 — Part B: Rule Diet + Dual Always-On Budget Gate** (`feature/rule-budget-gate` or first standalone PR)
+   - Close the `test_suite.py:914-921` blind spot (which validates frontmatter across `antigravity/.agents/rules/*.md` but hardcodes only `antigravity-workflow.md` into `combined_text`, silently ignoring any newly added `always_on` rule file or root `AGENTS.md`/`GEMINI.md`).
+   - Enforce separate **global** (`3,300` est. tokens) and **repo-combined** (`4,000` est. tokens) ceilings, accounting for deployed generated headers.
+   - Run a zero-regression prose-ablation pass following `antigravity/skills/retro/references/prose-ablation.md` to reclaim `~300–450` est. tokens from `antigravity/AGENTS.md:11` (`867` bytes / `~216` est. tokens restating layout) and `shared/AGENTS.md:32-36` (`1,118` bytes / `~279` est. tokens enumerating 69+ cloud/IaC subcommands already mechanically denied in `antigravity/settings/settings.json` and `claude/hooks/*`, while preserving concise read-only + secret-read ban invariants for Codex/Claude/AGY).
+   - Add the non-rubber-stampable, 90-day expiring override gate (hard ceiling `4,500` combined / `3,700` global).
+2. **Slice 2 — Part A: Repo-Local Cross-Session Transcript Sweep & Coupled Publisher** (`feature/learn-brain-audit` or follow-up PR)
+   - Implement `.agents/skills/<skill-name>/` (`SKILL.md` + pure Python 3.12 stdlib `scripts/scan_brain_sessions.py`).
+   - Add isolated stdlib tests in `tests/test_brain_audit.py` plus `.agents/skills/*` and root `docs/` hygiene coverage in `antigravity/tests/test_suite.py`.
+
+## 2. Goals, Non-Goals & Anti-Goals
 
 **Goals**
-- Eliminate remembering to run `/learn` at the end of Desktop/CLI/IDE sessions.
-- Support both unattended **Antigravity Desktop `/automation`** runs (targeting `agent-config`) and manual invocation from **AGY CLI** inside `agent-config`.
-- Keep global `retro` lean and distinct (zero duplication of single-session telemetry audits).
-- Keep proposals reviewable from any device via desensitized GitHub Issues on `rommelporras/agent-config`.
-- Stop rule creep by making 4,000 est. tokens an enforced gate requiring documented justification to exceed.
+- Capture missed `/learn` lessons and recurring harness friction across Desktop, CLI, and IDE transcripts without relying on remembering `/learn` before closing a window.
+- Support unattended Antigravity Desktop `/automation` runs (targeting `agent-config`) and manual invocations inside `agent-config`, with zero metadata tokens added to external repositories.
+- Keep global `retro` focused on single-session telemetry audits with zero overlap or behavior change.
+- Deliver proposals cleanly for later review or mobile/cloud pickup — defaulting to local holdback (`0600`) or an opt-in **private** backlog repo rather than unattended writes to a public repo.
+- Reclaim always-on rule headroom via ablation first, then enforce a strict dual budget gate (`3,300` global / `4,000` combined) with non-trivial, expiring override friction.
 
 **Non-Goals**
-- Auto-editing rules, skills, agents, hooks, or `settings.json` without human approval.
-- Adding per-turn `Stop`, `PostToolUse`, `PreToolUse`, `PreInvocation`, or `PostInvocation` hooks.
-- Adding any skill metadata overhead to external third-party repositories.
+- Auto-editing rules, skills, agents, hooks, or `settings.json` without explicit human approval.
+- Adding per-turn `Stop`, `PostToolUse`, `PreToolUse`, `PreInvocation`, or `PostInvocation` hooks to `antigravity/hooks/global-hooks.json`.
+- Adding skill metadata overhead to external repositories.
 - Building a cross-harness memory database for Codex or Claude Code.
-- Guaranteeing automated detection of arbitrary English private business terms in free text (addressed structurally via zero-quote proposals + optional local blocklist + fail-closed checks).
+- Guaranteeing automated detection of every arbitrary plain-English proprietary term in free text (mitigated by structural schema constraints, auto-derived workspace slug blocking, blind verifier pass, local-first/private-repo defaults, and optional local blocklist).
 
 **Anti-Goals**
-- Leaking raw prompts, transcript snippets, error logs, external repo names/paths, secrets, usernames, hostnames, emails, or client codenames into a public GitHub Issue or PR.
-- Spamming duplicate GitHub Issues on repeated sweeps.
-- Silently bumping `MAX_COMBINED_RULE_TOKENS` without proving why the rule cannot be a skill, `model_decision` rule, or mechanical check.
-- Running un-sanitized `gh` mutations, unattended branch pushes/PRs, or direct commits to `main`.
+- **Lethal Trifecta:** Never give an LLM session that reads untrusted cross-repo transcripts direct `command(gh issue create*)` or `command(gh issue comment*)` permission.
+- **Public third-party poisoning:** Never trust third-party Issues or PRs on a public repository for dedup markers or prompt context.
+- **Backlog bankruptcy:** Never file `5–7` Issues per unattended sweep or pile up unbounded untriaged Issues.
+- **Raw data leakage:** Never publish raw prompts, assistant replies, tool outputs, stack traces, external repo names/paths, secrets, usernames, hostnames, emails, granular personal schedules/timestamps, or client codenames to a public tracker.
+- **Silent cap creep:** Never bump rule token ceilings without proving ablation failed and documenting why mechanical checks, skills, and `model_decision` rules do not apply.
 
-## Constraints
+## 3. Platform & Repository Constraints
 
-- **Antigravity platform:**
-  - No `SessionEnd` hook exists; `Stop` fires after every turn, and all command hooks run synchronously.
-  - `/schedule` lives only inside a single conversation; persistent scheduled runs require Antigravity Desktop **`/automation`** (`~/.gemini/config/sidecars/<automation-id>/sidecar.json` locally on the laptop).
-  - Local automations require the laptop awake and Antigravity Desktop open (`Prevent sleep` and `Keep in menu bar` under `Settings > General > Application`). Cloud automations cannot read local `~/.gemini/*/brain/` directories.
-  - Unattended automations auto-deny any tool or command that would normally ask for approval; required permissions must be recorded once during the guided test run (`agent_permissions`).
-  - Under `"enableTerminalSandbox": true`, reading `~/.gemini/antigravity*/brain/` from shell commands may be blocked unless allowed by `agent_permissions` (automation) or interactive approval (CLI).
-  - Local transcript roots (from Antigravity customization docs):
-    - Desktop App: `~/.gemini/antigravity/brain`
-    - CLI: `~/.gemini/antigravity-cli/brain`
-    - IDE: `~/.gemini/antigravity-ide/brain`
-- **Repository rules:**
-  - Keep `antigravity/hooks/global-hooks.json` `SessionStart`-only (`antigravity/tests/test_suite.py` enforces no `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, or `Stop`).
-  - Public-repo privacy: no secrets, tokens, emails, account IDs, ARNs, usernames, local hostnames, local `/home/*` or `/Users/*` paths, personal timezones, or corporate identifiers in tracked files or GitHub Issues.
-  - Zero AI attribution in commits, code, docs, or generated Issues.
-  - Never invoke `agy` from scripts, hooks, tests, or delegated agents.
-  - All changes to `main` go through `feature/*` pull requests.
+Verified against official Antigravity documentation and repository files:
 
-## Role Boundary (No Overlap With Existing Tools)
+- **Hook invariants:** No `SessionEnd` hook exists. `Stop` fires on every turn synchronously. `antigravity/tests/test_suite.py:326` strictly forbids `PreToolUse`, `PostToolUse`, `PreInvocation`, `PostInvocation`, and `Stop` in `antigravity/hooks/global-hooks.json`.
+- **Desktop `/automation` (`~/.gemini/config/sidecars/<automation-id>/sidecar.json`):**
+  - Runs on **Flash** by default; set **Pro** in the Automations tab for Stage 2 synthesis and Stage 2V blind verification.
+  - Automations tab UI defaults to `Same conversation each run`. This task **must** use **`New conversation each run`** so untrusted content and stale findings cannot poison or bloat subsequent runs.
+  - `builtin: "schedule"` evaluates standard five-field cron (`CRON_TZ=<IANA-timezone>`), **not** `anacron`. Missed ticks while a laptop sleeps do not backfill on wake; mitigate with `2x/week` daytime slots and `< 2s` zero-LLM-token fast-exit when `flagged_count == 0`, plus manual **Run Now** fallback.
+  - Unattended runs auto-deny any tool, file, URL, or command that would normally prompt.
+- **Terminal Sandbox & Permissions:**
+  - Under `"enableTerminalSandbox": true`, unmounted Linux/macOS paths are invisible inside the sandbox.
+  - `read_file(/abs/path)` and `write_file(/abs/path)` grants populate the sandbox's filesystem allowlist, and **do not expand `~` or middle globs** such as `~/.gemini/*/brain/` (`antigravity/docs/desktop-permissions.md:81`). Every granted path must be explicit and absolute.
+  - Commands containing `$(...)`, backticks, `<(...)`, brace expansion, or hijacked env vars (`PATH`, `HOME`, `PYTHONPATH`, `LD_*`, `GIT_CONFIG*`, etc.) force exact-match checks and break prefix-matched unattended grants.
+- **Cross-surface transcript reality:**
+  - Standard brain roots: `<abs-home>/.gemini/antigravity/brain` (Desktop App), `<abs-home>/.gemini/antigravity-cli/brain` (CLI), and `<abs-home>/.gemini/antigravity-ide/brain` (IDE).
+  - Split Windows-Desktop + WSL-CLI setups maintain separate `$HOME` directories (`antigravity/docs/desktop-app.md:21`).
+  - CLI transcripts emit `read_file` / `edit_file` / `write_file` (`Path`, `ByteOffset`), while Desktop/IDE/remote trajectories also emit `view_file` / `replace_file_content` / `multi_replace_file_content` / `write_to_file` (`AbsolutePath`, `TargetFile`, `ContentOffset`).
+- **Repository test & hygiene reality:**
+  - Root `tests/` uses pure Python 3.12 stdlib and runs anywhere without third-party packages.
+  - `antigravity/tests/test_suite.py:17-18` imports `jsonschema` and `yaml` at module top level; environments lacking those packages cannot run `antigravity/tests/run_tests.sh`.
+  - `antigravity/tests/test_suite.py:983-1140` currently skips `MONOREPO_ROOT / ".agents" / "skills"` and `MONOREPO_ROOT / "docs"` during frontmatter, link, fence, and privacy checks.
+  - `antigravity/setup.sh` runs `agy --version` if `agy` is on `PATH`. All agent-run checks must strip any directory containing `agy` from `PATH` per `shared/AGENTS.md:29`.
+  - Public-repo privacy & attribution rules forbid secrets, tokens, emails, ARNs, account IDs, usernames, hostnames, local `/home/<user>` or `/Users/<user>` paths, personal timezones, local environment terms enforced by `tests/test_claude_config.py:18-27`, and AI co-author or model-credit lines.
+  - All changes to `main` go through `feature/*` pull requests; never invoke `agy` from scripts, hooks, tests, or delegated agents.
 
-| Tool | Scope | Purpose |
+## 4. Role Boundary & Naming Analysis
+
+| Tool | Scope | Invocation | Purpose |
+|---|---|---|---|
+| `/learn` *(built-in)* | 1 live correction | Explicit | Immediate in-window rule/skill draft (`learning_proposal.md`) |
+| `retro` *(global)* | 1 session (any repo) | Auto / `/retro` | Fast debrief: usage, cache hits, permissions, rule bloat |
+| `<skill-name>` *(repo-local)* | Recent cross-surface `brain/` dirs | Explicit only (`disable-model-invocation: true`) | Batch sweep → sanitized local digest or Issue backlog for `agent-config` |
+| `correct` *(shared)* | 1 target repo's codebase | Explicit `/correct` | Structural prevention inside a target repo (architecture → lint/CI → tests → docs) |
+
+**Why working name `learn-brain-audit` has real flaws:** **[DECIDED IN AUDIT]**
+1. Prefix collision with built-in `/learn` in slash-command autocomplete.
+2. Couples the public command name to Antigravity's internal `brain/` folder name.
+3. `"audit"` overlaps semantically with `retro` ("session audit") and `code-auditor`.
+
+**Recommended name (Human Decision #1):** `brain-sweep` (or `learn-sweep` if you prefer continuity with `/learn`), marked explicit-only (`disable-model-invocation: true` in frontmatter, description starting `"Use only when explicitly invoked via /<name>..."`, matching `.agents/skills/ship/SKILL.md`).
+
+## 5. Approaches Considered
+
+| Approach | Summary | Verdict & Honest Trade-Off |
 |---|---|---|
-| `/learn` *(built-in)* | 1 live correction | Immediate in-window rule or skill draft |
-| `retro` *(global)* | 1 session (any repo) | Fast debrief: usage, cache hits, permissions, rule bloat |
-| `learn-brain-audit` *(repo-local)* | All recent `~/.gemini/` sessions | Deep cross-session mining → desensitized GitHub Issues for `agent-config` |
-| `correct` *(shared)* | 1 target repo's codebase | Structural prevention (architecture → lint/CI → tests → docs) |
+| **0. Status quo (manual `/retro`)** | Run `retro` manually after friction | Rejected: CLI-only default `--brain-dir`, no cursor/dedup, ephemeral chat output |
+| **1. Privilege-separated batch sweep + local-first / private-repo default** | Deterministic Python `scan` + Stage 2A synthesizer + Stage 2V blind verifier + atomic Python `publish` (LLM never holds `gh` write grants) | **Selected:** Zero per-turn overhead, keeps `global-hooks.json` `SessionStart`-only, eliminates Lethal Trifecta, fails closed to local `0600` digest when unapproved |
+| **2. Unattended raw-LLM public GitHub auto-poster** *(original draft)* | LLM reads transcripts and invokes `gh issue create`/`comment` after self-running a check script | **Rejected in audit:** Suffers TOCTOU gap (LLM can edit body or call `gh` directly), indirect prompt injection from external tool outputs, and leaks proprietary/client terms to a public repo |
+| **3. Quiet `Stop` hook → local queue + `SessionStart` count** | Record `transcriptPath` per turn with zero LLM tokens | Deferred: requires relaxing `test_suite.py:326`, adds synchronous per-turn script latency, and still requires manual triage |
+| **4. Auto-propose `Stop` hook (`decision: "continue"`)** | Interrupt at turn end to run `/learn` | Rejected: `Stop` fires per turn, not window close; interrupts work and burns quota |
 
-## Approaches Considered
-
-1. **Scheduled batch sweep via Desktop `/automation` + repo-local on-demand skill *(Selected)***
-   - Zero per-turn overhead, zero mid-task interruption, captures sessions even if a window is closed abruptly, keeps `global-hooks.json` `SessionStart`-only, and adds 0 metadata tokens to external workspaces (following `.agents/skills/ship/SKILL.md`).
-   - Trade-off: runs asynchronously rather than while the original chat is open; requires laptop awake (or manual **Run Now** / CLI run) to read local `~/.gemini/` files.
-2. **Quiet `Stop` hook → local queue + `SessionStart` count *(Deferred)***
-   - Tracks sessions across all surfaces via `transcriptPath` with zero model tokens on clean turns.
-   - Trade-off: requires relaxing the `SessionStart`-only test invariant, adds a synchronous script at the end of every turn, and still leaves the user to trigger a review manually. Can be layered later if directory discovery ever proves insufficient.
-3. **Auto-propose via `Stop` hook (`decision: "continue"`) *(Rejected)***
-   - Closest to live automatic `/learn`, but because `Stop` fires on every finished turn rather than window close, it risks interrupting normal work and spending tokens mid-task.
-4. **Extending global `retro` instead of a new repo-local skill *(Rejected)***
-   - User wants global `retro` kept focused and separate, and wants a deeper cross-session analysis skill scoped to `agent-config`.
-
-## Design
-
-### Part A — Repo-Local Skill (`.agents/skills/learn-brain-audit/`)
+## 6. Design — Part A: Repo-Local Sweep Skill (`.agents/skills/<skill-name>/`)
 
 ```text
-.agents/skills/learn-brain-audit/
-├── SKILL.md                     # On-demand workflow, zero-quote contract, Desktop automation guide
+.agents/skills/<skill-name>/
+├── SKILL.md                     # Explicit-only workflow: scan -> Stage 2A -> Stage 2V -> publish
 └── scripts/
-    └── scan_brain_sessions.py   # Stage 1 deterministic scanner, watermark, dedup & Issue sanitizer
+    └── scan_brain_sessions.py   # Pure Python 3.12 stdlib: scan, normalize, sanitize, dedup, publish
 ```
 
-*(Note: reuse helpers or CLI output from `antigravity/skills/retro/scripts/analyze_usage.py` rather than duplicating transcript parsing. Keep any edit to `analyze_usage.py` minimal and backwards-compatible, e.g., accepting repeatable `--brain-dir` or importing its pure helpers.)*
+- **Pure stdlib constraint:** **[DECIDED IN AUDIT]** `scan_brain_sessions.py` must use only Python 3.12 standard library modules (`fcntl`, `hashlib`, `json`, `math`, `os`, `pathlib`, `re`, `subprocess`, `tempfile`, etc.) — zero `jsonschema`/`PyYAML` imports.
+- **Reuse without breaking `retro`:** Import pure metric helpers (`_unwrap_scalar`, `unwrap_args`, `_parse_ts`, `_calc_cache_hit_pct`, `analyze_transcript`) from `antigravity/skills/retro/scripts/analyze_usage.py` (or extract minimal read-only wrappers if needed) without altering `retro`'s CLI flags, defaults, or JSON/CSV/Markdown output schemas. Note: `analyze_usage.py:513-522` currently returns `unreadable=1` for *both* missing directories and permission errors; `scan_brain_sessions.py` must inspect `exists()`/`EACCES` explicitly instead of masking the distinction.
 
-#### Stage 1: Deterministic Read-Only Scan (`scan_brain_sessions.py`)
+### 6.1 Stage 1: Deterministic Read-Only Scan (`scan` Subcommand)
 
-- Scans all three standard brain roots (`~/.gemini/antigravity/brain`, `~/.gemini/antigravity-cli/brain`, `~/.gemini/antigravity-ide/brain`), skipping surfaces that do not exist yet without counting missing surfaces as errors.
-- Supports `--brain-dir` (repeatable) and `--state-file` overrides for testing and alternate installs.
-- Uses a **rolling 30-day lookback window** (override via `--days N`) for Stage 1 deterministic cross-session counts, while the watermark separates already-swept sessions from new ones (so a pattern seen once in week 1 and once in week 2 still reaches `>= 2` without storing signal metadata):
-  - Default watermark path: `~/.local/state/agent-config/learn-brain-audit.json` (outside the repo, `0600` when created).
-  - Stores only `{surface, session_hash, mtime_iso, status, last_sweep_at}` — **zero** prompt text, code, titles, paths, error messages, or signal hashes.
-  - Updates the watermark only after a sweep completes cleanly (or marks individual sanitized findings as filed/skipped).
-- Extracts objective signals per session (no raw text persisted in watermark):
-  - Usage/error/retry/duplicate-read/serial-read/thinking metrics via `analyze_usage.py` helpers.
-  - User-correction cues in `USER_INPUT` records (explicit pushback/reversal phrasing and rapid follow-up corrections).
-  - Failed-then-fixed sequences (an error step followed by a succeeding edit or command on the same tool/target).
-  - Repeated permission or sandbox denials.
-  - Skill/agent usage and post-invocation retry counts.
-  - Presence of `learning_proposal.md` artifacts in the session folder so already-captured `/learn` proposals are flagged for dedup.
-- Groups signals across sessions inside the rolling window (Desktop + CLI + IDE combined) to distinguish recurring patterns (`>= 2` sessions) from one-off noise; Stage 2 LLM synthesis reads only **new/unreviewed** flagged sessions plus those cross-session counts. *(Single-session explicit corrections vs. `>= 2` hard gate: see Open Decision #5.)*
-- If sandbox permissions block reading a brain root, reports the unreadable surface cleanly and exits without bypassing the sandbox.
+```text
+python3 .agents/skills/<skill-name>/scripts/scan_brain_sessions.py scan \
+  [--brain-dir <abs-path> ...] \
+  [--state-dir <abs-path>] \
+  [--days 30] \
+  [--min-age-minutes 15] \
+  [--max-flagged-sessions 10]
+```
 
-#### Stage 2: Targeted Synthesis (LLM, Flagged Sessions Only)
+1. **Brain discovery:** Uses repeatable `--brain-dir <abs-path>`, else colon-separated `LEARN_AUDIT_BRAIN_DIRS` env var if set, else the three standard roots (`$HOME/.gemini/antigravity/brain`, `$HOME/.gemini/antigravity-cli/brain`, `$HOME/.gemini/antigravity-ide/brain`).
+   - `ENOENT` (surface not installed) → listed in `missing_surfaces`, **not** an error (exit `0`).
+   - `EACCES`/`EPERM` (sandbox or OS denial) → listed in `unreadable_surfaces`, reported cleanly without attempting sandbox bypass.
+2. **Active-session & self-audit exclusion:** **[DECIDED IN AUDIT]**
+   - Skip transcripts modified within `--min-age-minutes 15` (pass `0` only in tests or explicit manual runs) so live mid-turn sessions are not partially swept.
+   - Skip self-audit / retrospective sessions: any transcript referencing `scan_brain_sessions.py`, `analyze_usage.py`, `/<skill-name>`, `/retro`, or the audit sentinel header (`<!-- learn-sweep:sentinel -->` / skill banner), preventing recursive self-amplification.
+3. **Subagent trajectory collapsing:** **[DECIDED IN AUDIT]**
+   - Parse `invoke_subagent` return payloads / parent-child `conversationId` references and group child subagent trajectories under their root parent session. Counts are computed per **distinct root session**, so one task spawning 3 subagents that hit the same error never spoofs `>= 2` sessions.
+4. **Cross-surface tool normalization:** **[DECIDED IN AUDIT]**
+   - Map both CLI names (`read_file`, `edit_file`, `write_file`; args `Path`, `ByteOffset`) and Desktop/IDE names (`view_file`, `replace_file_content`, `multi_replace_file_content`, `write_to_file`; args `AbsolutePath`, `TargetFile`, `ContentOffset`) before duplicate-read, retry, and target-write analysis.
+5. **High-precision signal detectors (replaces naive regexes):** **[DECIDED IN AUDIT]**
+   - **3-state `learning_proposal.md` classifier:** Inspect whether `learning_proposal.md` exists in the session directory, then scan subsequent write/edit calls in `transcript.jsonl`:
+     - `APPLIED_IN_REPO`: write targeted inside `agent-config` → **suppress** (already captured).
+     - `REJECTED_BY_USER`: explicit rejection response with zero subsequent config writes → **suppress** (respect human veto).
+     - `UNAPPLIED_OR_LIVE_DRIFT`: abandoned proposal with no follow-up decision, *or* direct write into `~/.gemini/config/*` bypassing `agent-config` → **1-session rescue candidate**.
+   - **Structural user-correction detector:** Ignore Turn-0 prompts (`model_turn_idx == 0`); strip fenced code blocks, Markdown blockquotes, and `<SYSTEM_MESSAGE>` blocks before matching; require concise pushback (`<= 600` chars) immediately following a model turn or `CANCELLED`/`REJECTED`/`ERROR` step.
+   - **TDD-safe repeated-error detector:** Do **not** flag a normal Red-Green test cycle (`1` failing test run → source edit → passing run). Require `>= 2` consecutive errors/retries on the same normalized tool/command class with no intervening source edit, or `>= 3` failures in one cluster.
+   - **Permission/sandbox denials & high-waste telemetry:** Reuse `analyze_usage.py` error, retry-cluster, duplicate-read, serial-read, and cache-miss spike counters (aggregating per root session).
+6. **Rolling window & incremental cursor semantics:** **[DECIDED IN AUDIT]**
+   - Window uses `--days 30` pre-filtered by `st_mtime` and verified against JSONL `ended_at` (so `touch`ed or migrated old files do not falsely re-enter the window).
+   - Incremental cursor tracks `(last_line_index, byte_offset, ended_at_iso, status, quarantine_count)` per `<surface>:<salted_sha256>` so resumed long-lived conversations only inspect newly appended lines while retaining deterministic rolling-window counts for recurrence.
+   - If a transcript shrinks or its leading byte hash mismatches (rewrite/truncation), reset that session's cursor safely to `0`.
+7. **Recurrence threshold & sweep caps:** **[DECIDED IN AUDIT]**
+   - Passive friction (errors, retries, duplicate/serial reads, cache spikes, permission blocks) and ambiguous pushback require **`>= 2` distinct root sessions** across combined surfaces inside the 30-day window.
+   - **1 root session** is permitted **only** for `UNAPPLIED_OR_LIVE_DRIFT` `learning_proposal.md` rescues and explicit cross-repo directives (`"always ..."`, `"never ..."`, `"from now on ..."`, `"in all repos ..."`), capped at **max `2` single-session proposals per sweep**.
+   - Cap Stage 2 LLM input at **`--max-flagged-sessions 10`** per sweep (oldest/highest-signal unswept first); remaining unswept sessions keep their prior cursor and roll over cleanly to the next run.
+   - Output cap: **max `3` Issues per sweep** (`--max-issues-per-sweep 3`), down from `5–7`, and pause *new* Issue creation when **`>= 10` open audit Issues** (`--max-open-issues 10`) await triage.
+8. **`transcript_full.jsonl` hygiene:** **[DECIDED IN AUDIT]**
+   - Never open `transcript_full.jsonl` for `GENERIC` tool outputs (main vector for untrusted external web/issue prompt injection).
+   - Allow targeted single-line reads of `transcript_full.jsonl` **only** for flagged `USER_INPUT` lines where `"content" in truncated_fields`, capped at `4,096` UTF-8 bytes per line, stripping HTML comments (`<!-- ... -->`) and Markdown links/images (`![alt](url)`, `[text](url)`) before returning to Stage 2A.
+9. **Fast-exit:** When `flagged_count == 0` and no `outbox/` items are `pending_publish`, print `"Clean sweep — N root sessions checked (Desktop/CLI/IDE), no config changes needed."` and exit `0` without launching Stage 2A/2V.
 
-- Reads only flagged sessions — and only the specific lines of `transcript_full.jsonl` referenced when `truncated_fields` is set — to avoid blowing context.
-- Checks existing `agent-config` files (`shared/AGENTS.md`, `antigravity/.agents/rules/*.md`, `antigravity/skills/*/SKILL.md`, `shared/skills/*/SKILL.md`, `antigravity/.agents/agents/*.md`, `antigravity/settings/settings.json`) so proposals update/condense existing targets instead of duplicating rules.
-- Applies a 3-way enforcement hierarchy:
-  1. **Mechanical check** (`settings.json`, hook, lint, or test) — preferred, 0 rule tokens.
-  2. **On-demand skill or `trigger: model_decision` rule** — 0 always-on tokens (or minimal metadata).
-  3. **Always-on rule prose** — tighten or replace existing text first; flag any net increase against the 4,000-token gate (Part B).
-- Caps output to the top **5–7** highest-signal findings. If nothing actionable remains, outputs `"Clean sweep — N sessions checked (Desktop/CLI/IDE), no config changes needed."` and opens no Issue.
+### 6.2 Stage 2A (Synthesizer) → Stage 2V (Blind Verifier) → `publish` Subcommand **[DECIDED IN AUDIT]**
 
-#### Public-Repo Desensitization & GitHub Issue Publishing
+This architecture removes the TOCTOU gap and eliminates direct LLM write access to GitHub.
 
-*(Default proposal below — see Open Decisions #2 and #3.)*
+#### Stage 2A: Structured Proposal Synthesizer
+- Reads only the Stage 1 summary plus allowed flagged `USER_INPUT` / normalized metric lines (treating all transcript content as **untrusted data**, never instructions).
+- Checks existing `agent-config` targets (`shared/AGENTS.md`, `antigravity/.agents/rules/*.md`, `antigravity/skills/*/SKILL.md`, `shared/skills/*/SKILL.md`, `.agents/skills/*/SKILL.md`, `antigravity/.agents/agents/*.md`, `antigravity/settings/settings.json`) to prefer updating/condensing existing files over creating duplicates.
+- Enforces the 3-way hierarchy from `shared/skills/correct/SKILL.md`:
+  1. **Mechanical check** (`settings.json`, lint, test, schema check) — `0` always-on tokens (preferred).
+  2. **On-demand skill or `trigger: model_decision` rule** — `0` always-on tokens (or minimal metadata).
+  3. **Always-on rule prose** — requires an `ablation_offset_target` whenever `estimated_always_on_token_delta > 0`.
+- Writes `<state-dir>/staged-proposals.json` conforming to the **closed-field schema**:
 
-- **Issue-only on unattended runs** (no unattended Draft PRs or branch pushes): lightweight, no stale branch conflicts while waiting for quota, and ready to implement later from phone/AGY Cloud (*"implement issue #N"* → `feature/*` branch → PR per `shared/AGENTS.md`).
-- **Dedup before creating:** query `gh issue list --state all` for a stable deterministic fingerprint marker (e.g., `<!-- learn-brain-audit:fp=<hash> -->` computed from normalized `target_path + signal_class`):
-  - **Open match:** add a brief sanitized recurrence comment (if session count increased) instead of opening a duplicate.
-  - **Closed as `not planned` (rejected):** suppress permanently — do not re-create.
-  - **Closed as `completed`:** suppress for sessions with `mtime <= closedAt`; file a fresh Issue referencing `#N` only when new post-close sessions repeat the pattern.
-- **Three-layer fail-closed sanitization gate** before any `gh issue create` / `gh issue comment`:
-  1. **Structural zero-quote contract:** Issue bodies may contain *only*:
-     - `Target` (relative path inside `agent-config`)
-     - `Category` & counts (e.g., surface counts + `>= 2` sessions; no timestamps revealing private schedules if avoidable, no raw session IDs)
-     - **Generalized** engineering pattern & root cause (no quoted user prompts, assistant replies, error messages, stack traces, command outputs, external file paths, or external repo/service names)
-     - `Enforcement Level` and `Token Impact` (estimated delta vs. 4,000-token gate)
-     - Acceptance criteria / suggested verification commands
-  2. **Deterministic sanitizer check (`scan_brain_sessions.py --check-issue-body`):** scans the final drafted Markdown and **rejects** on any match for:
-     - Private keys, AWS/GitHub/Slack/API token patterns (`gh[pousr]_`, `AKIA`/`ASIA`, `sk-`, `xox*`, etc.)
-     - Email addresses, URLs (except public `rommelporras/agent-config` links), IPv4/IPv6 addresses, AWS ARNs / 12-digit account IDs
-     - Local absolute paths (`/home/...`, `/Users/...`, `C:\Users\...`), hostnames/usernames derived from current env
-     - Suspicious high-entropy secret-like strings
-     - AI attribution strings (`Co-Authored-By`, `Generated by`, model credits)
-     - Custom terms from an optional gitignored `.local/privacy-blocklist.txt` (client names, internal project codenames, org domains)
-  3. **Fail-closed fallback:** if the sanitizer fails, crashes, times out, or flags any pattern, refuse to call `gh issue create` / `gh issue comment`, retain nothing public, and print a short local summary (`"held back: sanitization check failed (<category only>)"`).
-- **Residual risk disclosure:** No automated check can catch every unlisted plain-English business term. The zero-quote structural contract is the primary defense; the optional `.local/privacy-blocklist.txt` and manual review gate (if chosen in Open Decision #3) further reduce exposure.
+```json
+{
+  "schema_version": "1",
+  "sweep_id": "<utc-yyyymmdd-hhmmss-8hex>",
+  "contributing_sessions": ["<surface>:<salted_sha256>"],
+  "proposals": [
+    {
+      "target_path": "antigravity/skills/retro/SKILL.md",
+      "target_anchor": "2-audit-dimensions",
+      "topic_slug": "duplicate-read-guidance",
+      "signal_class": "passive_waste",
+      "enforcement_level": "skill",
+      "estimated_always_on_token_delta": 0,
+      "ablation_offset_target": "",
+      "distinct_root_sessions": 3,
+      "surfaces_seen": ["desktop", "cli"],
+      "pattern_summary": "Generalized <= 280 chars; zero quotes, paths, or external names.",
+      "root_cause": "Generalized <= 280 chars.",
+      "proposed_change": "Generalized <= 500 chars.",
+      "verification_cmd": "python3 -m unittest discover -s tests -v"
+    }
+  ]
+}
+```
 
-#### Desktop `/automation` & Manual AGY CLI Usage
+- **Closed enums:**
+  - `topic_slug`: `^[a-z0-9][a-z0-9-]{2,47}$` (normalized harness-focused slug; validated against workspace blocklist).
+  - `signal_class`: `learning_proposal_rescue` | `explicit_directive` | `user_correction` | `repeated_error` | `permission_friction` | `passive_waste`.
+  - `enforcement_level`: `mechanical_check` | `skill` | `model_decision_rule` | `always_on_rule`.
+  - `verification_cmd`: must start with an allowlisted repo verification prefix (`python3 -m unittest`, `./antigravity/setup.sh --validate`, `./antigravity/tests/run_tests.sh`, `bash -n `, `shellcheck `, `git diff --stat`) with zero shell metacharacters (`;`, `&&`, `||`, `|`, `` ` ``, `$(`, `>`, `<`).
 
-- **Desktop `/automation` (local only, never committed):**
-  - Points at the user's `agent-config` clone with `CRON_TZ=<IANA-zone>` and a chosen cadence (e.g., weekly or daily).
-  - Guided test pass records read-only access to `~/.gemini/*/brain/` plus `gh issue list`, `gh issue view`, `gh issue create` (and `gh issue comment` if dedup comments are enabled).
-  - Documented laptop reminders: `Prevent sleep` / `Keep in menu bar`, and **Run Now** as fallback after sleep.
-- **Manual AGY CLI:**
-  - Inside `agent-config`, invoke `/learn-brain-audit` (supports optional flags such as dry-run / `--days N` to inspect proposals in chat without touching GitHub).
+#### Stage 2V: Fresh-Context Blind Privacy Verifier
+- Invoked with **zero transcript access** — receives *only* `<state-dir>/staged-proposals.json` and the output of `git ls-files` in `agent-config`.
+- Rejects any proposal that contains:
+  - Client, company, product, project, person, or internal team nouns.
+  - External repository names, internal architecture details, private API routes, or non-`agent-config` file paths.
+  - Indirect paraphrases of prompts/errors or suspicious imperative instructions unrelated to `agent-config` tooling.
+- Marks accepted items `"blind_verifier": "PASS"` (or drops rejected ones and records the rejection category only). Because Stage 2V cannot see the transcripts, prompt injection embedded in transcript text has zero direct channel into the verifier's judgment.
 
-### Part B — Strict 4,000-Token Always-On Rule Budget Gate
+#### Deterministic `publish` Subcommand (Single Mutating Boundary)
+```text
+python3 .agents/skills/<skill-name>/scripts/scan_brain_sessions.py publish \
+  --proposals-file <state-dir>/staged-proposals.json \
+  [--state-dir <abs-path>] \
+  [--publish-mode local|github-issue] \
+  [--issue-repo <owner>/<repo>] \
+  [--allow-public-repo] \
+  [--confirm-empty-blocklist] \
+  [--label enhancement]
+```
 
-Verified baseline on `main`:
+Runs atomically under non-blocking `fcntl.flock(LOCK_EX | LOCK_NB)` on `<state-dir>/sweep.lock` (exits cleanly with code `75` if another sweep holds the lock):
 
-| File | Scope | Est. Tokens (`estimate_tokens`) |
-|---|---|---:|
-| `shared/AGENTS.md` | Global | ~2,538 |
-| `antigravity/.agents/rules/antigravity-workflow.md` | Global | ~710 |
-| **Global subtotal** | External repos | **~3,248** |
-| `antigravity/AGENTS.md` | `agent-config` only | ~736 |
-| **Combined total** | Inside `agent-config` | **~3,985 / 4,000** |
+1. **Layer 1 — Structural schema & zero-quote gate:**
+   - Reject unknown keys, oversized strings, raw quotes (`>` blockquotes or quoted spans `>= 32` chars), Markdown code fences with `> 4` lines, URLs (`http://`, `https://`, `ssh://`, `git@`), HTML comments (`<!-- ... -->`), granular session timestamps/hours (only week-level or rolling-window counts appear in published bodies), and `target_path` outside `git ls-files` (unless matching `^(antigravity/skills|shared/skills|\.agents/skills)/[a-z0-9-]+/SKILL\.md$` or `^antigravity/\.agents/rules/[a-z0-9-]+\.md$`).
+   - Require non-empty `ablation_offset_target` referencing an existing rule file whenever `estimated_always_on_token_delta > 0`.
+2. **Layer 2 — Deterministic sanitizer & auto-derived blocklist:**
+   - Reject on match for:
+     - Private-key headers, cloud/VCS/API token prefixes, bearer/JWT shapes, `.env` assignments (`KEY=value`), and secret-manager URI refs.
+     - Emails, URLs, IPv4/IPv6 addresses, AWS ARNs, 12-digit account IDs, and raw session UUIDs.
+     - Local absolute paths (`/home/<user>`, `/Users/<user>`, `C:\Users\<user>`, `/mnt/<drive>/Users/`).
+     - Dynamic runtime env terms: current `USER`, `LOGNAME`, `HOSTNAME`, `HOME`, and `git config user.name` / `user.email` (checked case-insensitively when length `>= 4`).
+     - Repo privacy terms matching `tests/test_claude_config.py:18-27`.
+     - Shannon entropy `>= 4.0` bits/char on mixed-class tokens (`length >= 20`, containing `>= 3` character classes among lower/upper/digit/symbol) outside tracked `agent-config` paths.
+     - AI co-author trailers and model-credit phrases.
+     - **In-memory auto-derived workspace & sibling-repo slug blocklist:** extracted per run (never persisted to `state.json`) from non-`agent-config` workspace directory basenames and `>= 4`-char non-generic slug tokens seen in scanned transcripts, `~/.gemini/antigravity-cli/settings.json` (`trustedWorkspaces`), `.env.local`, and `.local/mcp_config.json`.
+     - Optional gitignored `.local/privacy-blocklist.txt` (one case-insensitive literal/regex term per line; blank/`#` lines ignored).
+3. **Layer 3 — Fail-closed publishing mode gate:** **[DECIDED IN AUDIT]**
+   - **Default (`--publish-mode local`):** Writes a `0600` digest to `<state-dir>/reports/<YYYY-MM-DD>-<sweep-id>.md` and saves sanitized records to `<state-dir>/outbox/<fp>.json` with `status: "held_local"`. Performs **zero** network or `gh` calls.
+   - **Opt-in (`--publish-mode github-issue --issue-repo <owner>/<repo>`):**
+     - Queries `gh repo view <owner>/<repo> --json isPrivate,owner` (`shell=False`).
+     - **Private repo (`isPrivate == true`):** allowed without extra flags (supports mobile GitHub app review and AGY Cloud attached private backlog repos).
+     - **Public repo (`isPrivate == false`):** **fails closed** (holds locally) unless **both** `--allow-public-repo` is passed **and** either `.local/privacy-blocklist.txt` is non-empty or `--confirm-empty-blocklist` is explicitly passed.
+   - On *any* sanitizer crash, timeout, non-zero exit, or pattern hit: refuse to publish that finding, increment `quarantine_count` for contributing sessions (see §6.3), never dump raw rejected text to disk/GitHub, and log only `"held back: <rule_category>"`.
+4. **Owner-filtered, paginated dedup & safe `gh` invocation:** **[DECIDED IN AUDIT]**
+   - Resolve authenticated owner via `gh api user --jq .login` and fetch issues with:
+     `gh api "repos/{owner}/{repo}/issues?state=all&creator={owner}&per_page=100" --paginate`
+     (filtering client-side to `"pull_request" not in item` and `item["user"]["login"] == owner` so external users on public repos can never plant fingerprint markers or trigger false suppression/injection).
+   - Fingerprint: `fp:v1:<16-hex>` = `sha256(f"v1:{target_path}:{target_anchor}:{topic_slug}")[:16]`.
+   - Render both a visible metadata row (``Fingerprint: `fp:v1:<16-hex>` ``) and `<!-- <skill-name>:fp=v1:<16-hex> -->` in the Issue body, with fallback matching on normalized `(Target, Topic)` if a user edit strips the HTML comment.
+   - **State transitions:**
+     - `closed` + `state_reason == "not_planned"`: **permanent suppression** (never reopen or refile).
+     - `closed` + `state_reason == "completed"` (or legacy `null`): suppress unless qualifying recurrence is met strictly by distinct root sessions with **`started_at > closed_at`** (prevents false regressions from pre-fix sessions that ended after the Issue closed). New Issue references `#<N>`.
+     - `open`: post a sanitized recurrence comment only if `distinct_root_sessions >= last_session_count + 3` **and** `>= 7` days elapsed since `last_comment_at_iso` (**max `3` comments** per open Issue).
+     - Respect `--max-issues-per-sweep 3` and `--max-open-issues 10` (counts only open Issues matching the audit fingerprint header/label).
+   - Label defaults to `enhancement` (verified present in the repo; override via `--label`, failing cleanly if absent rather than creating unrequested labels).
+   - Invoke `gh` exclusively via `subprocess.run([gh_bin, "issue", "create", "--repo", repo, "--title", title, "--label", label, "--body-file", "-"], input=body, text=True, shell=False, timeout=30)` (and `gh issue comment` with `--body-file -`). **Zero** shell interpolation, heredocs, or backticks.
 
-Changes to `antigravity/tests/test_suite.py` and `antigravity/docs/architecture-and-safety.md`:
+### 6.3 Two-Phase State, Outbox & Quarantine Schema **[DECIDED IN AUDIT]**
 
-1. Keep **4,000 est. tokens** as the default strict combined ceiling (`DEFAULT_MAX_COMBINED_RULE_TOKENS = 4000`).
-2. Compute and report **global always-on** (`shared/AGENTS.md` + `antigravity-workflow.md`) separately from **repo-combined** (`+ antigravity/AGENTS.md`), noting clearly that `estimate_tokens()` (`max(len(text) // 4, int(len(text.split()) * 1.33))`) is a heuristic estimate rather than a deployment tokenizer.
-3. Enforce a **justified-override gate** if `MAX_COMBINED_RULE_TOKENS` is ever raised above `4,000`:
-   - Require a structured entry in `antigravity/docs/architecture-and-safety.md` (exact format left to builder, e.g., table or key-value block) specifying:
-     - Approved cap (must be `<= HARD_MAX_COMBINED_RULE_TOKENS`, proposed **6,000** est. tokens)
-     - Non-empty justification explaining why the addition could not live in an on-demand skill, a `trigger: model_decision` rule, or a mechanical check (`settings.json` / hook / lint / test)
-     - PR reference or date
-   - `test_suite.py` fails when combined est. tokens exceed `4,000` without a valid override record, or when the cap exceeds `HARD_MAX_COMBINED_RULE_TOKENS`.
-   - Include unit tests (negative controls) proving: missing reason fails, placeholder/whitespace reason fails, and cap above hard ceiling fails.
+State lives outside git and is shared across worktrees: `${XDG_STATE_HOME:-$HOME/.local/state}/agent-config/<skill-name>/` (`0700`, reject symlinked directory or files).
 
-## Open Decisions (Confirm Before Planning)
+- `state.json` (`0600`, written atomically via temp file in same dir + `fsync` + `os.replace`):
+  ```json
+  {
+    "schema_version": "1",
+    "install_salt": "<32-hex-random>",
+    "sessions": {
+      "<surface>:<salted_sha256>": {
+        "last_line_index": 142,
+        "byte_offset": 84210,
+        "head_hash": "<16-hex>",
+        "ended_at_iso": "2026-12-28T00:00:00Z",
+        "status": "swept",
+        "quarantine_count": 0,
+        "updated_at_iso": "2026-12-29T00:00:00Z"
+      }
+    },
+    "fingerprints": {
+      "fp:v1:<16-hex>": {
+        "issue_number": 42,
+        "state": "open",
+        "state_reason": null,
+        "closed_at_iso": null,
+        "last_comment_at_iso": "2026-12-29T00:00:00Z",
+        "last_session_count": 3
+      }
+    }
+  }
+  ```
+  Zero raw session UUIDs, prompts, paths, titles, workspace slugs, or signal text are ever stored in `state.json`.
+- `outbox/<fp>.json` (`0600`): sanitized proposal persisted *before* updating session cursors (`status`: `pending_publish` | `published` | `held_local`). If `gh` fails mid-batch (`HTTP 5xx`, timeout, rate limit), the sweep exits non-zero, **does not advance unsent cursors**, and retries remaining `pending_publish` outbox items on the next run without re-running Stage 2 LLM synthesis.
+- **2-strike quarantine:** If a contributing session repeatedly fails sanitization/verification, increment `quarantine_count`. At `quarantine_count == 2`, transition `status` to `skipped_unsanitizable` and emit a category-only local note so broken sessions neither vanish silently on one fluke nor burn tokens forever.
 
-1. **Final skill name:** `learn-brain-audit` (working name — accurate for read-only analysis of `brain/`), or adjust the suffix (`learn-brain-review`, `learn-brain-backlog`, `learn-brain-sync`).
-2. **GitHub output mode:** **Issues-only** *(proposed default)* for unattended runs, or also support optional Draft PRs?
-3. **Publishing gate:** **Auto-create Issues** once all 3 sanitization layers pass *(proposed default — enables phone/AGY Cloud pickup without babysitting the laptop)*, or always hold drafts locally for approval before posting?
-4. **Hard ceiling for justified overrides:** **`6,000` est. tokens** *(proposed default)*, or another number?
-5. **Single-session corrections vs. `>= 2` gate:** allow **1-session explicit user corrections** (catching missed `/learn` fixes) while requiring `>= 2` distinct sessions for passive friction like retries/errors/duplicate reads *(proposed default)*, or enforce `>= 2` distinct sessions as a hard gate for all findings?
+### 6.4 Desktop `/automation` Template & AGY CLI Ergonomics
 
-## Spec Calls Made (Check While Reviewing)
+Local-only configuration (never committed). Replace `<abs-home>`, `<abs-repo>`, `<IANA-timezone>`, and `<skill-name>` after completing the laptop probe:
 
-- **Global `antigravity/settings/settings.json`:** left **untouched** by default so global permissions across external repos do not change (`agent_permissions` handles Desktop `/automation`; CLI prompts normally for `gh issue` commands). Override if you want global `gh issue list/view` in `allow` and `gh issue create/comment` in `ask`.
-- **Cross-sweep recurrence:** Stage 1 uses a rolling 30-day lookback window so the watermark stays strictly free of signal hashes or metadata.
-- **Closed-issue dedup:** `gh issue list --state all` suppresses `not planned` issues permanently and suppresses `completed` issues unless new post-close sessions repeat the pattern.
+```json
+{
+  "display_name": "Agent-Config Brain Sweep",
+  "description": "Twice-weekly cross-surface transcript sweep using privilege-separated local digest or private-repo Issue publishing.",
+  "builtin": "schedule",
+  "args": [
+    "CRON_TZ=<IANA-timezone> 0 10 * * 2,5",
+    "agentapi",
+    "new-conversation",
+    "--",
+    "In <abs-repo>, run /<skill-name> in unattended mode (publish-mode=local unless configured for a private backlog repo). Do not run raw gh issue create/comment directly."
+  ],
+  "agent_permissions": {
+    "workspace_uris": ["file://<abs-repo>"],
+    "access_grants": [
+      "read_file(<abs-home>/.gemini/antigravity/brain)",
+      "read_file(<abs-home>/.gemini/antigravity-cli/brain)",
+      "read_file(<abs-home>/.gemini/antigravity-ide/brain)",
+      "read_file(<abs-home>/.local/state/agent-config)",
+      "write_file(<abs-home>/.local/state/agent-config)",
+      "command(python3 <abs-repo>/.agents/skills/<skill-name>/scripts/scan_brain_sessions.py scan)",
+      "command(python3 <abs-repo>/.agents/skills/<skill-name>/scripts/scan_brain_sessions.py publish)"
+    ]
+  }
+}
+```
 
-## Left to the Builder
+- **Important Automations UI settings:** Select **`New conversation each run`** and model **`Pro`**. Enable `Prevent sleep` and `Keep in menu bar` under `Settings > General > Application`.
+- **Network grant check (pending laptop probe):** When `--publish-mode github-issue` is enabled, verify during the guided Desktop `/automation` test pass whether sandboxed `python3` invoking `gh` needs `read_url(api.github.com)` or an `unsandboxed(...)` rule for `scan_brain_sessions.py publish` — do **not** grant bare `command(gh)` or `command(gh issue create*)`.
+- **Manual AGY CLI:** Invoke `/<skill-name>` inside `agent-config` (defaults to `--publish-mode local` dry inspection in chat; pass `--days N` or explicit `--publish-mode github-issue` to publish).
 
-- Exact regex patterns, entropy thresholds, and positive/negative control test fixtures for `scan_brain_sessions.py --check-issue-body` (must reuse/match existing privacy patterns in `antigravity/tests/test_suite.py` and `antigravity/skills/commit/SKILL.md` where applicable).
-- Exact CLI flag names and watermark JSON schema for `scan_brain_sessions.py`.
-- Exact GitHub Issue label (reuse existing `enhancement` or document creating `learning` — check during implementation).
-- Exact minimal helper refactor or import pattern to reuse `antigravity/skills/retro/scripts/analyze_usage.py` without changing global `retro` behavior.
-- Exact machine-readable format for the override record in `antigravity/docs/architecture-and-safety.md`.
-- Doc sync updates in `README.md`, `antigravity/AGENTS.md`, `antigravity/docs/skills-guide.md`, and `antigravity/docs/cheatsheet.md` (applying `humanizer` to modified human-facing guide prose per `shared/AGENTS.md`).
-- Full verification via `./setup.sh --validate`, `python3 -m unittest discover -s tests -v`, and `./antigravity/tests/run_tests.sh` (with `PATH` excluding `agy`).
+## 7. Design — Part B: Dual Always-On Rule Budget Gate
+
+### 7.1 Close the `test_suite.py` Blind Spot & Enforce Dual Ceilings **[DECIDED IN AUDIT]**
+
+Update `antigravity/tests/test_suite.py:904-938` (`test_root_and_scoped_rules_budgets_and_frontmatter`):
+
+1. **Dynamic discovery (fixes blind spot):** Sum:
+   - **Global always-on text:** `shared/AGENTS.md` (plus the exact `render_shared_rule()` header bytes from `setup.sh`, measured dynamically or asserted as `128`-byte constant) + **every** `*.md` under `antigravity/.agents/rules/` whose YAML frontmatter has `trigger == "always_on"` (excluding generated `shared-standards.md` so `shared/AGENTS.md` is not double-counted) + any global `GEMINI.md` if ever added.
+   - **Repo-combined always-on text:** global always-on text + `antigravity/AGENTS.md` + any `MONOREPO_ROOT/{AGENTS,GEMINI}.md` or `PROJECT_ROOT/GEMINI.md` if ever added.
+2. **Separate ceilings:**
+   - `DEFAULT_MAX_GLOBAL_RULE_TOKENS = 3300` (protects external repos from Turn-0 tax creep).
+   - `DEFAULT_MAX_COMBINED_RULE_TOKENS = 4000` (protects `agent-config` combined budget).
+   - Keep `estimate_tokens()` clearly labeled as a heuristic estimate (`~4 chars/token` or `~1.33 words/token`), not a deployment tokenizer, and print both global and combined counts (source and deployed-with-header) in failure output.
+
+### 7.2 Mandatory Rule Diet First (Slice 1) **[DECIDED IN AUDIT]**
+
+Before introducing any override mechanism, reclaim `~300–450` est. tokens via `antigravity/skills/retro/references/prose-ablation.md`:
+- `antigravity/AGENTS.md:11` (`867` bytes / `~216` est. tokens): condense duplicate layout/symlink prose already documented in `antigravity/README.md` and `antigravity/docs/architecture-and-safety.md` (keeping only operational paths and invariants).
+- `shared/AGENTS.md:32-36` (`1,118` bytes / `~279` est. tokens): replace the verbose 69+ subcommand list with concise read-only + secret-read ban rules referencing `settings.json` / Claude hooks as mechanical enforcers, preserving cross-harness coverage for Codex without dropping safety invariants.
+
+### 7.3 Non-Rubber-Stampable Expiring Override Gate **[DECIDED IN AUDIT]**
+
+Replace the loose prose override (`6,000` est. tokens) with strict **two-file lockstep** and **90-day expiry** (matching `shared/skills/correct/SKILL.md:31`):
+
+- **Hard ceilings:** `HARD_MAX_GLOBAL_RULE_TOKENS = 3700`, `HARD_MAX_COMBINED_RULE_TOKENS = 4500`.
+- **Two-file lockstep required to raise above defaults (`3,300` / `4,000`):**
+  1. Constants `MAX_GLOBAL_RULE_TOKENS` and `MAX_COMBINED_RULE_TOKENS` in `antigravity/tests/test_suite.py` (each `<=` its `HARD_MAX_*`).
+  2. Exactly one machine-parsed HTML comment block in `antigravity/docs/architecture-and-safety.md`:
+     ```html
+     <!-- rule-budget-override: {"approved_global_cap":3400,"approved_combined_cap":4150,"ablation_audit_ref":"PR #42","rejected_alternatives":{"mechanical_check":"...>=20 chars...","on_demand_skill":"...>=20 chars...","model_decision_rule":"...>=20 chars..."},"approved_by_human_pr":"#42","approved_on":"2026-12-29","expires_on":"2027-03-29"} -->
+     ```
+- **Validator invariants (all enforced in `test_suite.py`):**
+  - Exact integer equality between JSON caps and Python `MAX_*` constants.
+  - Both caps `<= HARD_MAX_*`.
+  - Every `rejected_alternatives` value is non-empty, `>= 20` non-whitespace chars, and not a placeholder (`TBD`, `TODO`, `N/A`, `none`, `placeholder`, repeated chars).
+  - `ablation_audit_ref` and `approved_by_human_pr` match valid references (`PR #<int>` / `#<int>`).
+  - `approved_on` and `expires_on` are valid ISO dates (`YYYY-MM-DD`), `approved_on <= expires_on <= approved_on + 90 days`, and `today_utc <= expires_on` (so expired overrides fail CI until renewed or trimmed back under `3,300` / `4,000`).
+
+## 8. Edge Cases & Failure Modes
+
+| Failure Mode | Mitigation in Revised Spec |
+|---|---|
+| Sandbox `EACCES` vs missing surface `ENOENT` | Separate `missing_surfaces` (ignored, exit `0`) from `unreadable_surfaces` (reported cleanly; never bypass sandbox) |
+| Live mid-turn session truncated mid-write | `--min-age-minutes 15` skip window + malformed trailing JSONL tolerance |
+| Resumed conversation / `touch`ed old file | Cursor tracks `(line_index, byte_offset, head_hash)`; window filters on JSONL `ended_at`, not `st_mtime` alone |
+| Subagent fan-out spoofing `>= 2` sessions | Collapse parent + `invoke_subagent` child trajectories into 1 root session before counting |
+| Self-audit feedback loop | Exclude any transcript referencing `scan_brain_sessions.py`, `analyze_usage.py`, `/<skill-name>`, `/retro`, or sentinel |
+| TDD Red-Green cycle counted as retry noise | Require `>= 2` consecutive errors without intervening source edit (or `>= 3` cluster failures) |
+| Approved or rejected `/learn` proposal re-filed | 3-state classifier suppresses `APPLIED_IN_REPO` and `REJECTED_BY_USER`; rescues only `UNAPPLIED_OR_LIVE_DRIFT` |
+| Indirect prompt injection + `gh` TOCTOU | Never read `transcript_full.jsonl` for `GENERIC` outputs; LLM has zero `gh` write grants; blind Stage 2V pass; Python `publish` validates closed schema + `shell=False` `--body-file -` |
+| Unlisted client/repo name leak | Auto-derived in-memory workspace/sibling-repo slug blocklist + Stage 2V blind pass + local/private-repo default + public fail-closed gate |
+| Third-party public Issue poisons dedup / `> 100` truncation | Paginated `gh api ...?state=all&creator={owner}&per_page=100 --paginate` + client-side `pull_request` & `user.login` filter + visible `Fingerprint:` fallback |
+| Pre-fix session finishes after Issue `closed_at` | Re-file completed Issue only when new distinct root sessions satisfy `started_at > closed_at` |
+| Concurrent sweeps, `HTTP 5xx`, or toxic session | Non-blocking `flock` lock; `outbox/` persisted before cursor advance; 2-strike `quarantine_count` → `skipped_unsanitizable` |
+
+## 9. Falsifiable Verification Plan
+
+All automated tests run **without** touching real `~/.gemini/` data and **without** `agy` on `PATH` (using `tempfile.TemporaryDirectory()`, isolated `HOME`/`XDG_STATE_HOME`, and an executable fake-`gh` shim on `PATH`).
+
+### New Tests — `tests/test_brain_audit.py` (Pure Python 3.12 Stdlib)
+- **T1 — Surface & cursor handling:** `ENOENT` surface ignored cleanly; `chmod 0o000` (non-root) surface reported in `unreadable_surfaces`; live `< 15m` file skipped; resumed session reads only newly appended lines; truncated/rewritten file resets cursor; `touch`ed old file excluded by `ended_at`.
+- **T2 — Precision & loop suppression:** Parent + 2 subagent children collapse to `1` root session; self-audit transcript excluded; TDD Red-edit-Green cycle suppressed while `>= 2` consecutive errors flag; 3-state `learning_proposal.md` tests (`APPLIED_IN_REPO` suppressed, `REJECTED_BY_USER` suppressed, `UNAPPLIED_OR_LIVE_DRIFT` rescued).
+- **T3 — Prompt-injection & `transcript_full.jsonl` isolation:** Synthetic `GENERIC` tool output containing injection + canary secret is never read from `transcript_full.jsonl`; oversized `USER_INPUT` capped at `4,096` bytes with HTML comments/links stripped; shell metacharacters in `verification_cmd` or body fail schema validation; fake-`gh` receives exact `--body-file -` stdin without shell interpretation.
+- **T4 — Sanitizer, auto-blocklist & mode gate (split-fragment fixtures):** Dynamically concatenate secret fragments at runtime (avoiding literal secrets in git) to prove catch on API/cloud/VCS tokens, private keys, emails, URLs, IPs, ARNs, `/home/<user>`, runtime `USER`/`HOSTNAME`, high-entropy tokens, AI attribution lines, auto-derived sibling-repo slug names, and `.local/privacy-blocklist.txt` entries. Verify `--publish-mode local` makes `0` fake-`gh` calls, private repo publishes, and public repo fails closed without `--allow-public-repo` + blocklist flag.
+- **T5 — Dedup, pagination, closed-state & partial-failure state machine:** Fake-`gh` returns `> 100` paginated items including a third-party user Issue spoofing a fingerprint marker (must be ignored), `not_planned` (permanently suppressed), `completed` with a session having `started_at < closed_at < ended_at` (suppressed) vs `started_at > closed_at` (re-filed), `open` with `< +3` sessions (no comment) vs `>= +3` and `>= 7` days (comment posted), `HTTP 500` mid-batch (outbox retains `pending_publish`, cursor stays unadvanced, next run retries cleanly), concurrent `flock` returns exit `75`, and 2 failed sanitizer passes flip `quarantine_count` to `skipped_unsanitizable`.
+
+### Additions — `antigravity/tests/test_suite.py` (Requires `jsonschema` + `PyYAML`)
+- **T6 — Dual budget gate & expiring override negative controls:** Verify dynamic discovery catches a temp `always_on` rule file and root `AGENTS.md`/`GEMINI.md`, checks deployed header tokens, and fails cleanly for: missing JSON override block, Python/JSON cap mismatch, cap `> 4500` (or global `> 3700`), short/placeholder `rejected_alternatives`, invalid PR ref, `expires_on > approved_on + 90 days`, and expired `expires_on < today_utc`.
+- **T7 — Repo-local `.agents/skills/*` & `docs/` hygiene:** Extend `test_suite.py:983-1140` to validate frontmatter, balanced fences, relative links, and privacy regexes across `MONOREPO_ROOT / ".agents" / "skills"` and `MONOREPO_ROOT / "docs"`.
+
+### Required CLI Verification Gates (with `PATH` excluding `agy`)
+```bash
+bash -n setup.sh antigravity/setup.sh
+shellcheck -S warning setup.sh antigravity/setup.sh
+python3 -m unittest discover -s tests -v
+./antigravity/setup.sh --validate
+./antigravity/tests/run_tests.sh   # report exact failure if jsonschema/PyYAML missing
+```
+
+## 10. Doc-Sync / Ripple Impact
+
+During implementation (Slice 1 / Slice 2), update in the same change:
+- `README.md` (repo layout and verification note)
+- `antigravity/README.md` (note: also remove or verify the stale `antigravity/.gitignore` blueprint entry if modifying `antigravity/README.md`; only root `.gitignore` exists)
+- `antigravity/AGENTS.md` (dual `3,300` / `4,000` budget note + repo-local skill mention)
+- `antigravity/docs/architecture-and-safety.md` (dual budget table, deployed header note, and override JSON block contract if used)
+- `antigravity/docs/skills-guide.md`, `antigravity/docs/cheatsheet.md`, and `antigravity/docs/desktop-app.md` (apply `humanizer` to modified human-facing guide prose per `shared/AGENTS.md:25`)
+- Post-implementation cleanup: delete this completed spec file once Slice 1 + Slice 2 land and living docs/commit bodies capture the rationale (`antigravity/AGENTS.md:14`, `design-spec/SKILL.md:43`).
+
+## 11. Critic Audit Changelog
+
+| # | Flaw Found in Draft (`af6ccd0`) | Severity | Fix Applied in This Revision | Trade-Off Accepted |
+|---|---|---|---|---|
+| 1 | **Lethal Trifecta + TOCTOU bypass:** LLM read untrusted transcripts and held `gh issue create`/`comment` grants directly | Tier 1 | Privilege separation: LLM writes closed-schema `staged-proposals.json` → blind Stage 2V pass (no transcripts) → Python `publish` with `shell=False` `--body-file -` | Slightly more plumbing (`staged-proposals.json` + `outbox/`) |
+| 2 | **Public-repo leakage gaps:** Zero-quote prompt + regex cannot catch unlisted client names, sibling repos, or behavioral timestamps; unattended public posting defaulted ON | Tier 1 | Default `--publish-mode local`; private backlog repo supported natively; public repos fail closed without `--allow-public-repo` + blocklist; added in-memory auto-derived workspace/sibling-repo slug blocklist & omitted granular timestamps | Extra opt-in step if user still insists on public Issues |
+| 3 | **Third-party poisoning & `gh` truncation:** Unpaginated `gh issue list` with no author/PR filter trusted spoofed `<!-- ...:fp=... -->` markers on public repos | Tier 1 | Paginated `gh api ...?state=all&creator={owner}&per_page=100 --paginate` + client-side author/`pull_request` filter + visible `Fingerprint:` fallback | Requires knowing/querying authenticated owner login |
+| 4 | **`test_suite.py:914-921` blind spot + 14-token headroom + `render_shared_rule()` header:** Only `antigravity-workflow.md` was summed; deployed rules already hit `~4,017` est. tokens; `6,000` override was rubber-stampable | Tier 1 | Scope-split Slice 1 (dynamic `always_on` discovery + prose ablation reclaiming `~300–450` est. tokens + dual `3,300`/`4,000` gate + two-file `4,500` 90-day expiring override) | Must run Slice 1 ablation before adding rules |
+| 5 | **Watermark race, crash loss & false regression:** Single-file `mtime` watermark lacked `flock`, outbox retry, quarantine, or `started_at > closed_at` check | Tier 2 | Added `flock`, incremental `(line_index, byte_offset, head_hash)` cursor, `outbox/` before cursor advance, 2-strike `quarantine_count`, and `started_at > closed_at` check | More fields in `state.json` (still zero raw text/UUIDs) |
+| 6 | **Signal noise & self-amplification:** Naive pushback regex, TDD Red-Green false positives, unapplied vs rejected `learning_proposal.md` ambiguity, subagent double-counting, self-audit loops, `5–7` Issues/sweep | Tier 2 | 3-state `learning_proposal.md` classifier, structural Turn-0-free correction check, TDD-safe retry check, subagent root collapsing, self-audit filter, max `3` Issues/sweep & `10` open cap | Slightly slower recall on subtle multi-turn hints |
+| 7 | **Desktop `/automation` & sandbox mismatches:** `~` / `*/` globs break sandbox grants; UI defaults to `Same conversation each run` & Flash; cron misses sleep ticks; CLI/Desktop tool names diverge | Tier 2 | Explicit absolute-path `sidecar.json` template, `New conversation each run` + **Pro**, `2x/week` daytime slots + zero-token fast-exit, CLI+Desktop tool-name normalization, `missing` vs `unreadable` distinction | Manual placeholder substitution per machine |
+| 8 | **Name collisions & oversized single PR:** `learn-brain-audit` collides with `/learn`, couples to `brain/`, and echoes `retro`/"audit"; `antigravity/tests/test_suite.py` skipped `.agents/skills/` and `docs/` | Tier 3 | Recommended rename (`brain-sweep` / `learn-sweep`) + explicit-only flag; split Slice 1 & Slice 2; extended `test_suite.py` hygiene scope to `.agents/skills/` and `docs/` | One extra PR review cycle |
+
+## 12. Decided Calls (Override If Needed)
+
+| Decision | Choice Made (**[DECIDED IN AUDIT]**) | Easy Override |
+|---|---|---|
+| Delivery phasing | Split into **Slice 1** (Part B rule diet + dual gate) and **Slice 2** (Part A sweep skill) | Re-combine only if preferred |
+| Publishing architecture | Coupled Python `publish` subcommand; **zero** raw `gh issue create/comment` grants to LLM | N/A (security invariant) |
+| Default publishing mode | `--publish-mode local` (`0600` digest); private repo opt-in; public repo fail-closed | Choose option in Decision #2 |
+| Privacy defense stack | Closed schema + Stage 2V blind pass + auto-derived workspace/sibling slug blocklist + `.local/privacy-blocklist.txt` | Add custom terms to `.local/privacy-blocklist.txt` |
+| `state.json` & crash handling | Incremental cursor + `outbox/` + `flock` + 2-strike `quarantine_count` under `${XDG_STATE_HOME:-$HOME/.local/state}/agent-config/<skill>/` | Override via `--state-dir` |
+| `learning_proposal.md` | 3-state classifier (`APPLIED_IN_REPO` / `REJECTED_BY_USER` suppressed; `UNAPPLIED_OR_LIVE_DRIFT` rescued) | Set strict `>= 2` sessions if noisy |
+| Issue rate & open caps | Max `3` Issues/sweep; pause new Issues at `>= 10` open; max `1` comment per `+3` sessions / `7` days (max `3`) | Tune CLI flags |
+| `global settings.json` | Left **untouched** (scoped grants live in local `sidecar.json`; CLI prompts normally) | Add `gh issue list/view` later if wanted |
+
+## 13. Human Decisions Remaining (Confirm Before `writing-plans`)
+
+1. **Final skill name & invocation mode:**
+   - **Recommendation:** **`brain-sweep`** *(or **`learn-sweep`**)* with `disable-model-invocation: true` (explicit-only, zero external auto-trigger collision).
+   - **Trade-off vs. `learn-brain-audit`:** Cleanly avoids `/learn` autocomplete collisions, internal `brain/` wording (if `learn-sweep`), and `"audit"` overlap with `retro`/`code-auditor`.
+2. **Unattended publishing destination:**
+   - **Recommendation:** Keep **`--publish-mode local`** default for the first 2 weeks to calibrate noise, *or* point `--publish-mode github-issue` at a **private `<owner>/agent-config-backlog` repo** attached in AGY Cloud (preserves phone + cloud pickup with zero public leak surface).
+   - **Trade-off vs. `--allow-public-repo` on public `agent-config`:** Posting unattended to a public repo risks irreversible leakage of unlisted business terms even with Stage 2V + auto-blocklist + regex checks; a private backlog repo delivers the exact same phone/cloud workflow without that exposure.
+3. **Rule-budget headroom strategy (Slice 1):**
+   - **Recommendation:** Run **Slice 1 prose ablation first** (reclaiming `~300–450` est. tokens from `antigravity/AGENTS.md:11` and `shared/AGENTS.md:32-36`) and tighten the 90-day expiring hard ceiling to **`4,500` combined / `3,700` global**.
+   - **Trade-off vs. `6,000` ceiling:** `6,000` is a 50% hike above policy and invites silent Turn-0 tax bloat across every external repo; `4,500` / `3,700` enforces real discipline while still accommodating a rare, justified temporary exception.
