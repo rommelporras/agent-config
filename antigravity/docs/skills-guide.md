@@ -1,6 +1,6 @@
 # Skills & Workflows Guide
 
-Human-facing lifecycle reference for the **20 installed Antigravity skills** (`6` dedicated + `14` shared), **4 custom agents**, and built-in AGY commands. This file is documentation only and consumes **0** tokens in agent prompts.
+Human-facing lifecycle reference for the **21 installed Antigravity skills** (`6` dedicated + `15` shared), **4 custom agents**, and built-in AGY commands. This file is documentation only and consumes **0** tokens in agent prompts.
 
 ## How AGY Loads Customizations
 
@@ -52,6 +52,7 @@ Human-facing lifecycle reference for the **20 installed Antigravity skills** (`6
 | [state-transition-reviewer](../.agents/agents/state-transition-reviewer.md) | Subagent | Controlled interleaving tests for locks, auth, revisions, limits, and async editors. |
 | [delivery-boundary-reviewer](../.agents/agents/delivery-boundary-reviewer.md) | Subagent | Inspect delivered bytes, metadata, and denied side effects across CLI/HTTP/browser/FS/export boundaries. |
 | [no-comments](../../shared/skills/no-comments/SKILL.md) | Explicit `/no-comments` | Strip unnecessary comments and lazy lint/type suppressions while preserving unverified external claims under `REVIEW`. |
+| [humanizer](../../shared/skills/humanizer/SKILL.md) | Auto / `/humanizer` | Rewrite and de-densify human-facing Markdown docs, guides, and prose while locking code, flags, tables, and `#anchor` headings. |
 
 ### 4. Land & Pause
 
@@ -81,6 +82,7 @@ Human-facing lifecycle reference for the **20 installed Antigravity skills** (`6
 | Diff review vs. full signoff | `code-auditor` / `diff-review` for routine PRs | `milestone-signoff` for pinned-SHA release gates and specialist reviewers |
 | Spec critique vs. code critique | `spec-plan-critic` before writing code | `diff-review` after code changes exist |
 | Code comments vs. rule bloat | `no-comments` for source comments & suppressions | `retro` (with `prose-ablation.md`) for agent-facing Markdown rules and docs |
+| Human docs vs. code/rules | `humanizer` for human-facing Markdown guides, READMEs, and prose | `no-comments` (source comments) or `retro` / `prose-ablation.md` (agent rules & skills) |
 | Commit vs. PR/Release | `commit` for local commits only | `ship` to push `feature/*`, open/merge PRs, or cut releases |
 | Single fix vs. session vs. repo | `/learn` for 1 correction | `retro` for harness/session telemetry; `correct` to harden a target repo structurally |
 | Single thread vs. multi-agent | `Orchestrator` for connected multi-file work | `/boost` (1 deep bug), `/run-workflow` (uniform fan-out), `/swarm` (parallel tracks) |
@@ -105,6 +107,7 @@ Human-facing lifecycle reference for the **20 installed Antigravity skills** (`6
 /diff-review review git diff main...HEAD read-only.
 /blast-radius what could this shared parser change break downstream? Prove the core safety fact by running code.
 /no-comments audit only the files changed on this branch.
+/humanizer docs/guide.md
 /milestone-signoff verify HEAD against the spec and emit a reviewer handoff prompt.
 
 # Land & pause

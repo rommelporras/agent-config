@@ -22,6 +22,7 @@
 - **TDD & refactor safety**: Write a failing test before new behavior or bug fixes; add characterization tests before complex/shared refactors (pure docs/formatting exempt). Preserve behavior on refactors and run the **full** package test suite before and after modifying shared base modules, schemas, or core helpers.
 - Apply these testing requirements even when a skill or plugin permits fewer checks for a small change.
 - **Verification readiness & doc sync**: Never silently skip required suites due to a missing local binary/tool—surface the gap prominently and install/fetch when safe and feasible (or ask if blocked). Update matching index/enumeration docs in the same change when adding or renaming CLI commands, flags, or scripts.
+- **Human-facing docs prose**: When creating or updating human-facing Markdown docs (`README.md`, `docs/guides/*`, `docs/tools/*`), apply the `humanizer` skill to new or modified prose only; run a full-file pass only when explicitly requested.
 - **Observable-boundary invariant**: Before fixing a bug, state the invariant in one sentence, trace every entry point that reads/changes/delivers the state, verify at the final user-observable boundary, and compare sibling callers when changing security invariants.
 
 ## 5. Security, Privacy, Cloud & Git Operating Instructions

@@ -998,6 +998,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
                 "diff-review",
                 "go-systems-security",
                 "handoff",
+                "humanizer",
                 "investigate-first",
                 "migration",
                 "no-comments",
@@ -1037,6 +1038,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             PROJECT_ROOT / "skills" / "react-vite-ts/references/untrusted-ui-and-api.md",
             PROJECT_ROOT / "skills" / "react-vite-ts/references/devtool-ux-and-a11y.md",
             PROJECT_ROOT / "skills" / "retro/references/prose-ablation.md",
+            MONOREPO_ROOT / "shared" / "skills" / "humanizer/references/patterns.md",
         ):
             self.assertTrue(ref_path.is_file(), f"Missing skill reference: {ref_path}")
             self.assertGreater(len(ref_path.read_text(encoding="utf-8").strip()), 100)
@@ -1059,6 +1061,9 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertIn("REVIEW", no_comments_text)
         investigate_text = (MONOREPO_ROOT / "shared" / "skills" / "investigate-first" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("Attack the premise", investigate_text)
+        humanizer_text = (MONOREPO_ROOT / "shared" / "skills" / "humanizer" / "SKILL.md").read_text(encoding="utf-8")
+        for marker in ("references/patterns.md", "CHANGELOG.md", "no-comments", "retro"):
+            self.assertIn(marker, humanizer_text)
 
     def test_markdown_links_fences_and_public_privacy(self) -> None:
         md_files = (

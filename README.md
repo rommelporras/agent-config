@@ -48,7 +48,7 @@ agent-config/
 ├── shared/
 │   ├── AGENTS.md           # Global engineering, naming, testing, and security standards
 │   ├── references/         # On-demand stack naming/layout and verification guides
-│   └── skills/             # 14 shared skills linked per-skill into active harnesses
+│   └── skills/             # 15 shared skills linked per-skill into active harnesses
 ├── antigravity/            # Antigravity rules, agents, hooks, MCP templates, and 6 skills
 ├── codex/                  # Codex AGENTS.md link and reviewer role (uses shared/skills/)
 ├── claude/                 # Opt-in Claude Code config, fail-closed hooks, agents, and 3 skills
@@ -63,7 +63,7 @@ Skills are linked individually (never as a whole-directory symlink) so project-l
 **Shared across all active harnesses (`shared/skills/`):**
 - *Engineering*: `go-systems-security`, `python-systems-sre`, `surgical-patch`, `migration`, `investigate-first`, `correct`
 - *Review & Audit*: `spec-plan-critic`, `diff-review`, `blast-radius`, `no-comments`, `checkpointed-code-audit`, `checkpointed-slice-executor`
-- *Workflow*: `handoff`, `ship`
+- *Workflow & Docs*: `handoff`, `humanizer`, `ship`
 
 **Harness-specific extras:**
 - *Antigravity (`antigravity/skills/`)*: `commit`, `design-spec`, `in-your-own-words`, `milestone-signoff`, `react-vite-ts`, `retro`
