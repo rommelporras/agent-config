@@ -79,12 +79,14 @@ Skills are linked individually (never as a whole-directory symlink) so project-l
 ## Verification
 
 ```bash
-bash -n setup.sh antigravity/setup.sh
-shellcheck -S warning setup.sh antigravity/setup.sh claude/hooks/*.sh claude/statusline-command.sh
+bash -n setup.sh antigravity/setup.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
+shellcheck -S warning setup.sh antigravity/setup.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
 ./setup.sh --check
 python3 -m unittest discover -s tests -v
 ./antigravity/tests/run_tests.sh
 ```
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs these non-`agy` checks automatically on pull requests to `main`.
 
 `./antigravity/tests/run_tests.sh` also enforces dual deployed always-on rule budgets (`< 3,300` est. tokens global / `< 4,000` est. tokens combined, including the `128`-byte generated header from `setup.sh`), validates frontmatter across root `.agents/skills/`, and checks links, fences, and privacy across root `.agents/skills/` and `docs/`.
 
