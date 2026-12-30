@@ -27,7 +27,7 @@ COMMENT_MIN_SESSION_DELTA = 3
 
 def compute_fingerprint(target_path: str, target_anchor: str, topic_slug: str) -> str:
     """Compute stable dedup fingerprint `fp:v1:<16-hex>`."""
-    raw_bytes = f"v1:{target_path}:{target_anchor}:{topic_slug}".encode("utf-8")
+    raw_bytes = f"v1:{target_path}:{target_anchor}:{topic_slug}".encode()
     return f"fp:v1:{hashlib.sha256(raw_bytes).hexdigest()[:16]}"
 
 
@@ -185,7 +185,7 @@ def decide_issue_action(
     max_per_sweep = int(options.get("max_issues_per_sweep", 3))
     max_open = int(options.get("max_open_issues", 10))
     created_count = int(options.get("created_this_sweep", 0))
-    now_utc: datetime.datetime = options.get("now_utc") or datetime.datetime.now(datetime.timezone.utc)
+    now_utc: datetime.datetime = options.get("now_utc") or datetime.datetime.now(datetime.UTC)
 
     if existing is None:
         if open_audit_count >= max_open:
@@ -225,9 +225,8 @@ def decide_issue_action(
         if int(proposal.get("distinct_root_sessions", 0)) < last_session_count + COMMENT_MIN_SESSION_DELTA:
             return "suppress"
         last_comment_dt = _parse_iso_utc(existing.get("last_comment_at_iso"))
-        if last_comment_dt is not None:
-            if (now_utc - last_comment_dt) < datetime.timedelta(days=COMMENT_COOLDOWN_DAYS):
-                return "suppress"
+        if last_comment_dt is not None and (now_utc - last_comment_dt) < datetime.timedelta(days=COMMENT_COOLDOWN_DAYS):
+            return "suppress"
         return "comment"
 
     return "suppress"

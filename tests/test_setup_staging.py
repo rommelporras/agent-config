@@ -1,7 +1,6 @@
 """Check interruption recovery at both atomic publication sites."""
 
 import os
-from pathlib import Path
 import shlex
 import signal
 

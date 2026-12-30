@@ -10,7 +10,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from .github_dedup import (
     GH_TIMEOUT_S,
@@ -169,7 +170,7 @@ def _is_valid_retry_proposal(proposal: Any) -> bool:
     """Validate minimal structural invariants for retried pending_publish outbox records."""
     if not isinstance(proposal, dict) or proposal.get("blind_verifier") != "PASS":
         return False
-    if not all(isinstance(proposal.get(key), str) and proposal.get(key).strip() for key in REQUIRED_RETRY_FIELDS):
+    if not all(isinstance((field_value := proposal.get(key)), str) and field_value.strip() for key in REQUIRED_RETRY_FIELDS):
         return False
     distinct_roots = proposal.get("distinct_root_sessions")
     if isinstance(distinct_roots, bool) or not isinstance(distinct_roots, int) or distinct_roots < 1:
@@ -183,7 +184,7 @@ def _is_valid_retry_proposal(proposal: Any) -> bool:
     )
 
 
-def _queue_and_collect_outbox_items(
+def _queue_and_collect_outbox_items(  # noqa: C901
     outbox_dir: Path,
     issue_repo: str,
     sweep_id: str,

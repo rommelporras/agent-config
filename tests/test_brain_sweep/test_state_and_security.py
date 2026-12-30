@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
+from .fixtures import BrainSweepTestCase, REPO_ROOT
 
 
 class TestBrainSweepStateAndSecurity(BrainSweepTestCase):
@@ -81,7 +79,9 @@ class TestBrainSweepStateAndSecurity(BrainSweepTestCase):
             self.assertNotIn(raw_uuid, serialized)
 
     def test_concurrent_flock_exits_75(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -131,7 +131,8 @@ class TestBrainSweepStateAndSecurity(BrainSweepTestCase):
             self.assertEqual(outside.read_text(encoding="utf-8"), "KEEP\n")
 
     def test_final_review_load_json_nofollow_fstat_and_fail_closed_callers(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

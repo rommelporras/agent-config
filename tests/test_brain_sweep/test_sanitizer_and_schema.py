@@ -5,13 +5,12 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import stat
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
+from .fixtures import BrainSweepTestCase, REPO_ROOT, write_jsonl
 
 
 class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
@@ -92,9 +91,8 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             ),
         ]
         for label, payload in bad_payloads:
-            with self.subTest(case=label):
-                with self.assertRaises(ValueError):
-                    self.scanner.validate_proposals_schema(payload, self.tracked_files)
+            with self.subTest(case=label), self.assertRaises(ValueError):
+                self.scanner.validate_proposals_schema(payload, self.tracked_files)
 
     def test_sanitizer_catches_split_fragment_secrets_pii_entropy_and_attribution(self) -> None:
         runtime_terms = {"janedoe", "workstation99", "j.doe@example.org"}
@@ -172,7 +170,9 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
                 self.assertEqual(category, "blocklist_term")
 
     def test_scan_and_publish_wire_transcript_workspace_blocklist_in_memory(self) -> None:
-        import argparse, contextlib, io
+        import argparse
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -273,17 +273,16 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             "git diff --stat $HOME",
             "git diff --stat\x00id",
         ):
-            with self.subTest(cmd=bad_cmd):
-                with self.assertRaises(ValueError):
-                    self.scanner.validate_proposals_schema(
-                        {
-                            "schema_version": "1",
-                            "sweep_id": "20261230-120000-abcdef01",
-                            "contributing_sessions": ["desktop:" + "a" * 64],
-                            "proposals": [self._valid_proposal(verification_cmd=bad_cmd)],
-                        },
-                        self.tracked_files,
-                    )
+            with self.subTest(cmd=bad_cmd), self.assertRaises(ValueError):
+                self.scanner.validate_proposals_schema(
+                    {
+                        "schema_version": "1",
+                        "sweep_id": "20261230-120000-abcdef01",
+                        "contributing_sessions": ["desktop:" + "a" * 64],
+                        "proposals": [self._valid_proposal(verification_cmd=bad_cmd)],
+                    },
+                    self.tracked_files,
+                )
         with self.assertRaises(ValueError):
             self.scanner.validate_proposals_schema(
                 {
@@ -296,7 +295,8 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             )
 
     def test_critical_2_ephemeral_blocklist_fails_closed(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         for case in ("corrupt_json", "non_list_terms", "symlink"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
@@ -352,9 +352,8 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
                 payload["sweep_id"] = bad_val
             else:
                 payload["proposals"][0][field] = bad_val
-            with self.subTest(field=field):
-                with self.assertRaises(ValueError):
-                    self.scanner.validate_proposals_schema(payload, self.tracked_files)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.scanner.validate_proposals_schema(payload, self.tracked_files)
 
     def test_safe_minors_ipv6_and_written_by_prose(self) -> None:
         for bad_text in ("Loopback ::1 refused", "Link-local fe80:: seen", "Written by Claude"):
@@ -430,7 +429,8 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
         )
 
     def test_audit_blocklist_monorepo_paths_and_symlink_proposals_and_cwd_root(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

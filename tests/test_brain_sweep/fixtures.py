@@ -51,7 +51,7 @@ class BrainSweepTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self.scanner = load_scanner_module()
-        self.now_utc = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.timezone.utc)
+        self.now_utc = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.UTC)
         self.tracked_files = {"shared/AGENTS.md", "README.md", "antigravity/skills/retro/SKILL.md"}
 
     def _valid_proposal(self, slug: str = "duplicate-read-guidance", **overrides: Any) -> dict[str, Any]:

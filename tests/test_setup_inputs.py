@@ -1,6 +1,5 @@
 """Regression coverage for root installer source selection."""
 
-from pathlib import Path
 import shutil
 import subprocess
 from test_codex_setup import InstallerFixture, REPO_ROOT

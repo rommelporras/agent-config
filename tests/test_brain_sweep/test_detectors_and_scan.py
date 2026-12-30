@@ -5,13 +5,12 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import stat
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
+from .fixtures import BrainSweepTestCase, REPO_ROOT, write_jsonl
 
 
 class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
@@ -366,7 +365,9 @@ class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
 
             try:
                 Path.open = spy_open  # type: ignore[method-assign]
-                import argparse, io, contextlib
+                import argparse
+                import io
+                import contextlib
 
                 buf = io.StringIO()
                 ns = argparse.Namespace(
@@ -391,7 +392,9 @@ class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
             self.assertFalse(any("transcript_full.jsonl" in p for p in opened), f"Opened full transcript: {opened}")
 
     def test_scan_fast_exit_clean_vs_sandbox_suspected(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -447,7 +450,9 @@ class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
             self.assertIn("Clean sweep", buf2.getvalue())
 
     def test_scan_caps_flagged_sessions_and_single_session_proposals(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -490,7 +495,8 @@ class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
             self.assertLessEqual(len(payload["single_session_candidates"]), 2)
 
     def test_important_8_expired_quarantined_session_does_not_block_clean_sweep(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -531,7 +537,8 @@ class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
             self.assertFalse(stale_cur.exists())
 
     def test_important_9_single_session_cap_preserves_recurring_and_truncates_candidates(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

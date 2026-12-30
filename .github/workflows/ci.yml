@@ -32,7 +32,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends shellcheck jq
-          python3 -m pip install --no-cache-dir pyyaml jsonschema
+          python3 -m pip install --no-cache-dir pyyaml jsonschema ruff mypy
 
       - name: Shell syntax and ShellCheck
         run: |
@@ -40,6 +40,17 @@ jobs:
           test "${#shell_scripts[@]}" -gt 0
           bash -n "${shell_scripts[@]}"
           shellcheck -S warning "${shell_scripts[@]}"
+
+      - name: Python lint (Ruff)
+        run: ruff check .
+
+      - name: Python type check (Mypy)
+        run: |
+          mypy \
+            .agents/skills/learn-brain-sweep/scripts/brain_sweep \
+            .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py \
+            antigravity/hooks/scripts/repo_map.py \
+            antigravity/skills/retro/scripts/analyze_usage.py
 
       - name: Validate Antigravity configs
         run: (cd antigravity && ./setup.sh --validate)

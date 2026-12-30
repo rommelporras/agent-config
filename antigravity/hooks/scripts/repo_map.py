@@ -167,7 +167,7 @@ def _dir_priority_key(dir_key: str) -> tuple[int, str]:
     return (0 if is_priority else 1, dir_key)
 
 
-def build_repo_map(workspace: Path, char_budget: int) -> str:
+def build_repo_map(workspace: Path, char_budget: int) -> str:  # noqa: C901
     """Build single-line repo symbol map for an eligible Git repository workspace."""
     try:
         resolved = workspace.resolve()

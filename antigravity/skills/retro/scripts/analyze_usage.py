@@ -11,7 +11,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -134,7 +134,7 @@ def _parse_ts(raw_ts: Any) -> datetime | None:
     except ValueError:
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
+        return dt.replace(tzinfo=UTC)
     return dt
 
 
@@ -210,7 +210,7 @@ def _is_read_only_call(tool_call: dict[str, Any]) -> bool:
     return False
 
 
-def analyze_transcript(
+def analyze_transcript(  # noqa: C901
     path: Path,
     *,
     idle_gap_minutes: float = 5.0,
@@ -313,7 +313,8 @@ def analyze_transcript(
         in_tok = _coerce_int(rec.get("input_tokens")) or 0
         cr_tok = _coerce_int(rec.get("cache_read_tokens")) or 0
         out_tok = _coerce_int(rec.get("output_tokens")) or 0
-        thinking_text = rec.get("thinking") if isinstance(rec.get("thinking"), str) else ""
+        raw_thinking = rec.get("thinking")
+        thinking_text = raw_thinking if isinstance(raw_thinking, str) else ""
         t_chars = len(thinking_text)
         cur_dt = _parse_ts(rec.get("created_at"))
 
@@ -521,7 +522,7 @@ def collect_transcripts(brain_dir: Path, days: int | None, limit: int) -> tuple[
     except OSError:
         return [], 1
 
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).timestamp() if days is not None else None
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).timestamp() if days is not None else None
 
     for entry in entries:
         tr = entry / ".system_generated" / "logs" / "transcript.jsonl"
@@ -555,7 +556,7 @@ def build_report(
     tot_err = sum(s["summary"]["error_steps"] for s in sessions)
     return {
         "schema_version": SCHEMA_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "aggregates": {
             "session_count": len(sessions),
             "unreadable_sessions": unreadable_sessions,

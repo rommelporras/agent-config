@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import errno
 import fcntl
@@ -29,13 +30,13 @@ def _parse_iso_utc(raw_timestamp: Any) -> datetime.datetime | None:
     except ValueError:
         return None
     if parsed_dt.tzinfo is None:
-        return parsed_dt.replace(tzinfo=datetime.timezone.utc)
-    return parsed_dt.astimezone(datetime.timezone.utc)
+        return parsed_dt.replace(tzinfo=datetime.UTC)
+    return parsed_dt.astimezone(datetime.UTC)
 
 
 def _format_iso_utc(timestamp: datetime.datetime) -> str:
     """Format a datetime as UTC ISO-8601 with trailing Z."""
-    return timestamp.astimezone(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return timestamp.astimezone(datetime.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def open_state_dir(state_dir: Path) -> Path:
@@ -194,10 +195,8 @@ def save_json_atomic(target_path: Path, payload: dict[str, Any]) -> None:
         os.replace(temp_path, target_path)
         _fsync_dir(target_path.parent)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             temp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
 
 
@@ -222,16 +221,14 @@ def _write_text_atomic_0600(target_path: Path, text: str) -> None:
         os.replace(temp_path, target_path)
         _fsync_dir(target_path.parent)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             temp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
         raise
 
 
 def hash_session_key(surface: str, session_id: str, install_salt: str) -> str:
     """Return a salted SHA-256 session key so raw UUIDs are never written to state."""
-    digest = hashlib.sha256(f"{install_salt}:{session_id}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{install_salt}:{session_id}".encode()).hexdigest()
     return f"{surface}:{digest}"
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 import json
 import os
 import stat
@@ -11,14 +10,16 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
+from .fixtures import BrainSweepTestCase, REPO_ROOT
 
 
 class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
     """Local digest publishing, public-repo gating, pagination, dedup, and comment cap tests."""
 
     def test_publish_local_mode_writes_0600_digest_and_zero_gh_calls(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -68,7 +69,9 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
             self.assertEqual(json.loads(outbox[0].read_text())["status"], "held_local")
 
     def test_publish_private_repo_allowed_public_repo_fails_closed(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         def run_case(is_private: bool, allow_public: bool, confirm_empty: bool) -> tuple[int, list[dict[str, Any]], Path]:
             tmp_obj = tempfile.TemporaryDirectory()
@@ -290,7 +293,9 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
         self.assertEqual(matched["number"], 77)
 
     def test_gh_stdin_body_file_preserves_shell_metacharacters(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -334,7 +339,9 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
             self.assertIn(literal_token, creates[0]["stdin"])
 
     def test_missing_label_fails_cleanly_without_creating_label(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -379,7 +386,8 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
             self.assertFalse(any(e["args"][:2] == ["issue", "create"] for e in invocations))
 
     def test_publish_issue_number_comment_cap_cross_repo_retry_and_cap_deferral(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -515,7 +523,8 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
                 os.environ["PATH"] = old_path
 
     def test_stale_closed_at_iso_does_not_shadow_live_github_closed_at(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -597,7 +606,8 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
             self.assertFalse(any(a[:2] == ["issue", "create"] for a in calls))
 
     def test_important_6_match_ranking_deferred_started_isos_and_create_stdout_none(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         p = self._valid_proposal("rank-test")
         fp = self.scanner.compute_fingerprint(p["target_path"], p["target_anchor"], p["topic_slug"])
