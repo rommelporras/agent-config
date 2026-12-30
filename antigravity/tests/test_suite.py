@@ -326,6 +326,8 @@ def validate_rule_budget_override(
         raise AssertionError(
             f"expires_on ({expires_on}) exceeds {MAX_OVERRIDE_DAYS}-day limit from {approved_on}"
         )
+    if approved_on > today_utc:
+        raise AssertionError(f"approved_on ({approved_on}) is in the future (today UTC: {today_utc})")
     if today_utc > expires_on:
         raise AssertionError(f"rule-budget-override expired on {expires_on} (today UTC: {today_utc})")
 
@@ -1342,6 +1344,13 @@ class TestRuleBudgetOverrideContract(unittest.TestCase):
             (
                 "expires_before_approved",
                 make_doc(lambda d: d.update(expires_on="2026-12-28")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "future_approved_on",
+                make_doc(lambda d: d.update(approved_on="2027-01-16", expires_on="2027-03-30")),
                 3400,
                 4150,
                 today,

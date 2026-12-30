@@ -55,7 +55,7 @@
   - `hash_session_key(surface: str, session_id: str, install_salt: str) -> str` (returns `f"{surface}:{sha256}"` — never stores raw UUID)
   - `read_incremental_transcript(path: Path, cursor: dict | None, min_age_minutes: int, days: int, now_utc: datetime) -> tuple[list[dict], dict | None]`
 
-- [ ] **Step 1: Write failing T1 tests in `tests/test_brain_audit.py`**
+- [x] **Step 1: Write failing T1 tests in `tests/test_brain_audit.py`**
 
   Using `tempfile.TemporaryDirectory()` and isolated `HOME`/`XDG_STATE_HOME`:
   - `test_enoent_surface_ignored_and_eacces_reported`: missing dir lands in `missing_surfaces`; `chmod 0o000` dir (skip only if `os.geteuid() == 0`) lands in `unreadable_surfaces` (restored in `addCleanup`).
@@ -65,23 +65,23 @@
   - `test_state_dir_rejects_symlinks_and_enforces_modes`: symlinked `state_dir` and symlinked `state.json` raise `ValueError`/`PermissionError`; real dir created `0700`, `state.json` created `0600`; concurrent `acquire_sweep_lock` raises `LockBusyError`. (Review Focus #4)
   - `test_state_json_stores_no_raw_session_uuid`: verifies raw UUID never appears anywhere in serialized `state.json`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
   Run: `python3 -m unittest tests.test_brain_audit -v` (with `PATH` excluding `agy`).
   Expected: FAIL (module not found).
 
-- [ ] **Step 3: Implement Task 1 functions in `.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py`**
+- [x] **Step 3: Implement Task 1 functions in `.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py`**
 
   - Resolve brain roots from repeatable `--brain-dir`, else colon-separated `LEARN_AUDIT_BRAIN_DIRS`, else `$HOME/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain`.
   - Distinguish `ENOENT` from `EACCES`/`EPERM` explicitly (do not delegate directory enumeration to `analyze_usage.collect_transcripts()`).
   - Track `(last_line_index, byte_offset, head_hash, ended_at_iso, status, quarantine_count)` where `head_hash` is first 16 hex chars of SHA-256 over the first `min(4096, size)` bytes.
 
-- [ ] **Step 4: Run T1 tests and verify PASS**
+- [x] **Step 4: Run T1 tests and verify PASS**
 
   Run: `python3 -m unittest tests.test_brain_audit -v` (with `PATH` excluding `agy`).
   Expected: PASS.
 
-- [ ] **Step 5: Commit Task 1**
+- [x] **Step 5: Commit Task 1**
 
   Stage `.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py` and `tests/test_brain_audit.py`; commit with `commit` skill body.
 
@@ -104,7 +104,7 @@
   - `detect_root_signals(root_bundle: dict, repo_root: Path) -> dict`
   - `run_scan(args: argparse.Namespace) -> int`
 
-- [ ] **Step 1: Write failing T2 + T3-scan tests in `tests/test_brain_audit.py`**
+- [x] **Step 1: Write failing T2 + T3-scan tests in `tests/test_brain_audit.py`**
 
   - `test_normalize_tool_call_cli_and_legacy_ide_names`: maps `view_file` → `read_file` (`AbsolutePath` → `Path`), `replace_file_content` / `multi_replace_file_content` → `edit_file` (`TargetFile` → `Path`), `write_to_file` → `write_file` (`TargetFile` → `Path`), `ContentOffset` → `ByteOffset`.
   - `test_collapse_offset_subagents_swarm_and_orphan_workers`: parent calls `invoke_subagent` alongside another tool so plain-text `GENERIC` result containing `conversationId` + sibling UUID appears offset; 2 child dirs + 1 `swarm`-linked worker dir collapse to `1` root session; 1 unlinked `SYSTEM_MESSAGE`-first dir with `0` `USER_INPUT` records is marked `is_root_session=False`. (Review Focus #2)
@@ -122,23 +122,23 @@
   - `test_scan_fast_exit_clean_vs_sandbox_suspected`: `flagged_count == 0` with `sandbox_suspected == False` and empty `outbox/` prints `"Clean sweep — N root sessions checked (Desktop/CLI/IDE), no config changes needed."` and exits `0`; `sandbox_suspected == True` prints warning with `sandbox_reasons` instead of `"Clean sweep"`. (Review Focus #1)
   - `test_scan_caps_flagged_sessions_and_single_session_proposals`: respects `--max-flagged-sessions 10` and caps 1-session rescues/directives at `2`.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
   Run: `python3 -m unittest tests.test_brain_audit -v` (with `PATH` excluding `agy`).
   Expected: FAIL.
 
-- [ ] **Step 3: Implement Task 2 functions and `scan` CLI subcommand**
+- [x] **Step 3: Implement Task 2 functions and `scan` CLI subcommand**
 
   - Enforce `>= 2` distinct root sessions for passive friction/ambiguous pushback; allow `1` root session only for `UNAPPLIED_OR_LIVE_DRIFT` and explicit cross-repo directives (`"always ..."`, `"never ..."`, `"from now on ..."`, `"in all repos ..."`), capped at `2` per sweep.
   - Scan *all* `GENERIC` records in parent sessions for plain-text `conversationId` + UUID links, plus UUIDs in `swarm`, `send_message`, and `post_message` calls.
   - Reuse `analyze_usage.py` helpers for scalar unwrapping, timestamp parsing, and cache-hit percentage without modifying `analyze_usage.py`.
 
-- [ ] **Step 4: Run T1 + T2 + T3-scan tests and verify PASS**
+- [x] **Step 4: Run T1 + T2 + T3-scan tests and verify PASS**
 
   Run: `python3 -m unittest tests.test_brain_audit -v` (with `PATH` excluding `agy`).
   Expected: PASS.
 
-- [ ] **Step 5: Commit Task 2**
+- [x] **Step 5: Commit Task 2**
 
   Stage `.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py` and `tests/test_brain_audit.py`; commit with `commit` skill body.
 
@@ -158,27 +158,27 @@
   - `load_runtime_terms(env: dict[str, str], repo_root: Path) -> set[str]`
   - `sanitize_proposal(proposal: dict, blocklist: set[str], tracked_files: set[str], runtime_terms: set[str]) -> tuple[bool, str | None]` (returns `(True, None)` when clean, `(False, rule_category)` when rejected; never returns raw offending text)
 
-- [ ] **Step 1: Write failing T3-schema and T4-sanitizer tests (split-fragment secret fixtures)**
+- [x] **Step 1: Write failing T3-schema and T4-sanitizer tests (split-fragment secret fixtures)**
 
   - `test_schema_validator_closed_fields_enums_and_verification_cmd`: rejects unknown keys, invalid `topic_slug`, invalid `signal_class` / `enforcement_level`, `verification_cmd` not matching allowlisted prefixes or containing `;`, `&&`, `||`, `|`, `` ` ``, `$(`, `>`, `<`, non-empty `ablation_offset_target` missing when `estimated_always_on_token_delta > 0`, `target_path` outside `tracked_files` (unless matching allowed new skill/rule patterns), raw quotes (`>` blockquotes or quoted spans `>= 32` chars), code fences `> 4` lines, URLs, HTML comments, and granular timestamps (`HH:MM` / ISO time-of-day).
   - `test_sanitizer_catches_split_fragment_secrets_pii_entropy_and_attribution`: concatenates fragments at runtime (e.g., `"-----BEGIN " + "PRIVATE KEY-----"`, `"AK" + "IA" + "0"*16`, `"gh" + "p_" + "A"*36`, `"gl" + "pat-" + "a"*22`, `"sk-" + "a"*24`, JWT 3-segment token, `.env` assignment, secret-manager URI, email, URL, IPv4/IPv6, AWS ARN, 12-digit account ID, raw UUID, `/home/<user>`, `/Users/<user>`, `C:\Users\<user>`, `/mnt/c/Users/`, runtime `USER`/`HOSTNAME`/`HOME`/`git user.name`/`user.email`, `FORBIDDEN_LOCAL_PATTERNS`, high-entropy mixed-class token `len >= 20` with entropy `>= 4.0`, and AI co-author/model-credit phrases). Verifies return value is `(False, category)` with zero offending substring in `category`.
   - `test_auto_blocklist_handles_missing_cli_settings_and_blocks_sibling_slugs`: runs with absent `antigravity-cli/settings.json` (no error), seeds workspace basename + `.env.local` + `.local/mcp_config.json` + `.local/privacy-blocklist.txt` entries, and verifies proposals mentioning those slugs are rejected cleanly. (Review Focus #3)
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
   Run: `python3 -m unittest tests.test_brain_audit -v` (with `PATH` excluding `agy`).
   Expected: FAIL.
 
-- [ ] **Step 3: Implement Task 3 functions**
+- [x] **Step 3: Implement Task 3 functions**
 
   Follow exact regexes, enums, Shannon entropy threshold (`>= 4.0` bits/char on `>= 20`-char mixed-class tokens with `>= 3` classes outside tracked `agent-config` paths), and dynamic runtime term loading (case-insensitive when `len >= 4`). Keep auto-blocklist strictly in-memory.
 
-- [ ] **Step 4: Run tests and verify PASS**
+- [x] **Step 4: Run tests and verify PASS**
 
   Run: `python3 -m unittest tests.test_brain_audit -v` (with `PATH` excluding `agy`).
   Expected: PASS.
 
-- [ ] **Step 5: Commit Task 3**
+- [x] **Step 5: Commit Task 3**
 
   Stage `.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py` and `tests/test_brain_audit.py`; commit with `commit` skill body.
 
@@ -199,7 +199,7 @@
   - `decide_issue_action(proposal: dict, fp: str, existing: dict | None, open_audit_count: int, opts: dict) -> str` (`"create"` | `"comment"` | `"suppress"` | `"skip_open_cap"` | `"skip_sweep_cap"`)
   - `run_publish(args: argparse.Namespace) -> int`
 
-- [ ] **Step 1: Write failing T4-mode and T5 tests with executable fake-`gh` shim**
+- [x] **Step 1: Write failing T4-mode and T5 tests with executable fake-`gh` shim**
 
   Create an executable Python fake-`gh` shim placed first on `PATH` inside `tempfile.TemporaryDirectory()` that logs invoked argv/stdin JSON to a temp file and serves configurable JSON responses:
   - `test_publish_local_mode_writes_0600_digest_and_zero_gh_calls`: writes `<state-dir>/reports/<YYYY-MM-DD>-<sweep-id>.md` (`0600`) and `outbox/<fp>.json` (`status: "held_local"`, `0600`); fake-`gh` invocation log is empty.
@@ -218,21 +218,21 @@
   - `test_two_strike_quarantine_transitions_to_skipped_unsanitizable`: first sanitizer failure increments `quarantine_count` to `1` (status unchanged); second increments to `2` and transitions session `status` to `"skipped_unsanitizable"` without dumping raw text.
   - `test_missing_label_fails_cleanly_without_creating_label`: default `enhancement` label checked before creating issues; missing label exits cleanly with zero `gh label create` calls.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
 
   Run: `python3 -m unittest tests.test_brain_audit -v` (with `PATH` excluding `agy`).
   Expected: FAIL.
 
-- [ ] **Step 3: Implement Task 4 functions and `publish` CLI subcommand + `main()`**
+- [x] **Step 3: Implement Task 4 functions and `publish` CLI subcommand + `main()`**
 
   Wire `scan` and `publish` subparsers in `main(argv: list[str] | None = None) -> int`. Fail closed on any sanitizer exception/timeout (`held back: <rule_category>`).
 
-- [ ] **Step 4: Run full `tests/` suite and verify PASS**
+- [x] **Step 4: Run full `tests/` suite and verify PASS**
 
   Run: `python3 -m unittest discover -s tests -v` (with `PATH` excluding `agy`).
   Expected: PASS.
 
-- [ ] **Step 5: Commit Task 4**
+- [x] **Step 5: Commit Task 4**
 
   Stage `.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py` and `tests/test_brain_audit.py`; commit with `commit` skill body.
 
@@ -247,7 +247,7 @@
 - Consumes: `scan` and `publish` CLI interfaces from Tasks 2 & 4; Slice 1 `SKILL_FRONTMATTER_SCHEMA` (supports `disable-model-invocation: true`).
 - Produces: Explicit-only `/learn-brain-sweep` workflow adhering to `<= 15,000` bytes and zero external-repo token overhead.
 
-- [ ] **Step 1: Author `.agents/skills/learn-brain-sweep/SKILL.md`**
+- [x] **Step 1: Author `.agents/skills/learn-brain-sweep/SKILL.md`**
 
   - Frontmatter: `name: learn-brain-sweep`, `disable-model-invocation: true`, `description` beginning `"Use only when explicitly invoked via /learn-brain-sweep..."`.
   - Document the 4-stage workflow verbatim:
@@ -258,12 +258,12 @@
   - Include explicit hard stops: zero `transcript_full.jsonl` reads, zero raw `gh` write commands, zero auto-edits to rules/skills/settings.
   - Include the local-only Desktop `/automation` `sidecar.json` placeholder template noting `New conversation each run`, **`Pro`**, explicit absolute paths (no `~` or middle globs), zero network/unsandboxed grants for `--publish-mode local`, and scoped `unsandboxed(python3 <abs-repo>/.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py publish ...)` only if opting into `--publish-mode github-issue` for a private backlog repo.
 
-- [ ] **Step 2: Verify `SKILL.md` passes Slice 1 hygiene tests**
+- [x] **Step 2: Verify `SKILL.md` passes Slice 1 hygiene tests**
 
   Run: `./antigravity/tests/run_tests.sh` (with `PATH` excluding `agy`).
   Expected: PASS (frontmatter valid, `disable-model-invocation` boolean, `<= 15000` bytes, balanced fences, valid links, zero privacy hits).
 
-- [ ] **Step 3: Commit Task 5**
+- [x] **Step 3: Commit Task 5**
 
   Stage `.agents/skills/learn-brain-sweep/SKILL.md`; commit with `commit` skill body.
 
@@ -279,12 +279,12 @@
 - Consumes: Final CLI flags, behavior, and `sidecar.json` template from Tasks 1–5.
 - Produces: Synced living documentation and fully verified branch ready for PR review.
 
-- [ ] **Step 1: Sync all 6 docs (apply `humanizer` to modified human-facing prose) and retire the completed spec**
+- [x] **Step 1: Sync all 6 docs (apply `humanizer` to modified human-facing prose) and retire the completed spec**
 
   - Check `antigravity/AGENTS.md` stays concise enough that deployed combined always-on rules remain strictly `< 4,000` est. tokens (and global `< 3,300`).
   - Document `/learn-brain-sweep` explicitly as repo-local, explicit-only, local-digest-default, and private-repo-opt-in in `skills-guide.md`, `cheatsheet.md`, and `desktop-app.md` (noting Windows vs WSL separate `$HOME` brain roots and scoped `unsandboxed(...)` rule for `publish`).
 
-- [ ] **Step 2: Run full CLI verification gate (with `PATH` excluding `agy`)**
+- [x] **Step 2: Run full CLI verification gate (with `PATH` excluding `agy`)**
 
   ```bash
   bash -n setup.sh antigravity/setup.sh
@@ -295,7 +295,7 @@
   ```
   Expected: All commands exit `0`.
 
-- [ ] **Step 3: Independent read-only security & state reviews**
+- [x] **Step 3: Independent read-only security & state reviews**
 
   Dispatch both `code-auditor` (`pro`, read-only) and `state-transition-reviewer` (read-only) pinned to the exact Slice 2 SHA/diff, verifying:
   - Privilege separation (LLM holds zero `gh` write grants; `shell=False` `--body-file -`)
@@ -304,6 +304,55 @@
   - Owner-filtered paginated dedup and `started_at > closed_at` re-file guard
   - Zero secrets, private identifiers, or `FORBIDDEN_LOCAL_PATTERNS`
 
-- [ ] **Step 4: Triage review findings, commit Task 6, and note live manual checks pending**
+- [x] **Step 4: Triage review findings, commit Task 6, and note live manual checks pending**
 
   Fix any Tier 1–2 or safe low-risk findings, re-run verification, commit with `commit` skill body, and list the live maintainer checks pending (real Desktop `/automation` `sidecar.json` run verifying sibling `brain/` mount visibility and manual `agy plugin validate --strict`).
+
+---
+
+### Task 7: Pre-Merge Review Remediation (PR #14 @ `a298296`)
+
+Findings recorded from independent read-only `code-auditor` and `state-transition-reviewer` pre-merge reviews of `c06d88c..a298296` against `origin/main` (`d8079dd`).
+
+**Blocking defects (Critical / Important):**
+- [x] Critical #1: Retried `pending_publish` failing re-sanitization quarantines `prev["contributing_sessions"]`, transitions outbox status to `"rejected_retry"`, and preserves `last-scan-blocklist.json` (`scan_brain_sessions.py`).
+- [x] Critical #2: `_load_ephemeral_blocklist_terms()` uses `os.lstat` + `O_NOFOLLOW` and fails closed on symlink, corrupt JSON, unreadable file, or non-list `"terms"`.
+- [x] Important #3: Already-swept flagged sessions (`new_records == []` and `prior_cursor is not None`) remain in 30-day `class_counts` but are not re-emitted in `flagged_sessions` until new records arrive.
+- [x] Important #4: `run_scan()` catches `PermissionError` across `entry.is_dir()`, `tx_path.is_file()`, `tx_path.stat()`, `read_incremental_transcript()`, and `_read_all_records()` into `unreadable_sessions`.
+- [x] Important #5: Target-scoped outbox filenames (`<fp>-<repo_hash>.json` / `<fp>-local.json`), repo-scoped `state["fingerprints"]` (with legacy bare-`fp` read fallback), `isinstance(prev, dict)` outbox guard, single-batch duplicate `fp` dedup, and synthetic `owner_issues` append after create.
+- [x] Important #6: `match_existing_issue()` ranks all matches (`open` highest `#` > `closed not_planned` > `closed completed` highest `#`); `started_isos` persisted on `pending_publish` outbox records (fallback to `state["sessions"]`); `action == "create"` never falls back to `prev_num` when `gh` stdout lacks `/issues/<num>`.
+- [x] Important #7: Trailing-`\n` rejection (`\Z`) on `ISSUE_REPO_RE`, `TOPIC_SLUG_RE`, `ALLOWED_NEW_TARGET_RES`, `sweep_id`, and `target_anchor`.
+- [x] Important #8: Window-scoped `skipped_unsanitizable` counting (`--days`) and aligned clean-sweep contract in `.agents/skills/learn-brain-sweep/SKILL.md:33`.
+- [x] Important #9: Keep recurring `>= 2` sessions when `single_session_candidates` hits `MAX_SINGLE_SESSION_PROPOSALS`, and filter `single_session_candidates` to truncated `flagged_keys`.
+
+**Post-fix re-audit items fixed:**
+- [x] Emit child session cursors alongside flagged root cursors in `ephemeral_cursors` so subagent/swarm roots return `"Clean sweep"` when unchanged.
+- [x] Compare `issue_repo` case-insensitively across same-sweep skip, `prior_started_isos` carry-forward, and outbox retry lookup.
+- [x] Deduplicate quarantine per `run_publish()` call (`quarantined_this_run`, `rejected_fps`) so same-`fp` retries do not double-quarantine.
+- [x] Preserve `prior_started_isos` on same-`fp` resubmit of a `pending_publish` outbox record after an intervening `scan`.
+- [x] Gate synthetic `owner_issues.append()` on `created_num is not None` and record `last_session_count` / `last_comment_at_iso`.
+
+**Safe low-risk minors included in this pass:**
+- [x] Unlink stale `last-scan-blocklist.json` / `last-scan-cursors.json` on clean sweep and empty `derived_slugs` (only when `pending_outbox == 0`), and keep `last-scan-blocklist.json` intact while any other repo has `pending_publish` items.
+- [x] Reuse `_load_json_nofollow()` helper for `last-scan-cursors.json` and `outbox/*.json` reads; validate retried outbox `proposal` shape before indexing.
+- [x] Tighten `ipv6` regex (`::1`, `fe80::`, without matching `fp:v1:<hex>` or `std::vector`) and narrow `ai_attribution` `Written by` regex to AI/model credits; add `--max-issues-per-sweep` and `--max-open-issues` to `.agents/skills/learn-brain-sweep/SKILL.md`; reject future `approved_on` in `antigravity/tests/test_suite.py`.
+
+**Deferred non-blocking minors (accepted for follow-up):**
+- Mixed `contributing_sessions` sharing quarantine/regression-start attribution across a multi-proposal `staged-proposals.json` (fails closed; add per-proposal `session_keys` in a future schema bump).
+- `.local/privacy-blocklist.txt` `< 4`-char terms and literal-only matching (document caveat for public-repo opt-in).
+- `open_state_dir()` not rejecting OS-level symlinked ancestor directories outside `state_dir` (accepted to avoid breaking macOS `/var` -> `/private/var` or symlinked `~/.local/state`).
+- `classify_learning_proposal()` `REPO_RELATIVE_PREFIXES` / `CONFIG_CMD_RE` lacking repo-cwd check (false-negative suppression only; zero security impact).
+- `docs/superpowers/plans/2026-12-30-*.md` remaining on disk (completed spec is already retired; prune plans post-merge).
+
+**Pending maintainer-only live checks (outside sandbox / `agy` ban):**
+- `agy plugin validate --strict`
+- `agy agents`
+- `./setup.sh --check`
+- Live Desktop `/automation` `sidecar.json` sibling `brain/` mount check
+
+**Verification & Closure:**
+- [x] Add failing regression tests first (RED) in `tests/test_brain_audit.py` and `antigravity/tests/test_suite.py`, then implement fixes (GREEN).
+- [x] Pass `bash -n`, `shellcheck -S warning`, `./antigravity/setup.sh --validate`, `python3 -m unittest discover -s tests -v` (106 OK), and `./antigravity/tests/run_tests.sh` (25 OK, 2 skipped) with `agy` excluded from `PATH`.
+- [x] Pass independent read-only post-fix re-audits (`code-auditor`: `PASS_WITH_WARNINGS`, `state-transition-reviewer`: `APPROVE`).
+
+Status: Closed on `feature/learn-brain-audit` (ready to commit and push to update PR #14; leave open for maintainer merge).

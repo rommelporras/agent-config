@@ -30,7 +30,7 @@ python3 .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py scan \
 ```
 
 - If output reports `"sandbox_suspected": true`, stop and report `sandbox_reasons` loudly — **never** report a clean sweep when the sandbox hides sibling `brain/` directories or bind-mounts only the current session.
-- If `flagged_count == 0` and `pending_outbox_count == 0` (scanner prints `"Clean sweep — ..."`), stop immediately with zero Stage 2 LLM calls.
+- If `flagged_count == 0`, `pending_outbox_count == 0`, `unreadable_surfaces == []`, `unreadable_sessions == 0`, `skipped_unsanitizable == 0`, and `sandbox_suspected == false` (scanner prints `"Clean sweep — ..."`), stop immediately with zero Stage 2 LLM calls.
 - Otherwise, proceed to Stage 2A using **only** the Stage 1 summary JSON and its truncated `user_snippets`.
 
 ### Stage 2A: Structured Proposal Synthesizer
@@ -66,7 +66,9 @@ python3 .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py publish 
   [--issue-repo <owner>/<repo>] \
   [--allow-public-repo] \
   [--confirm-empty-blocklist] \
-  [--label enhancement]
+  [--label enhancement] \
+  [--max-issues-per-sweep 3] \
+  [--max-open-issues 10]
 ```
 
 - Default is `--publish-mode local`: writes a `0600` digest under `<state-dir>/reports/` and `held_local` records under `<state-dir>/outbox/` with zero network or `gh` calls.
