@@ -1263,7 +1263,6 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         agents_text = agents_path.read_text(encoding="utf-8")
         self.assertFalse(agents_text.lstrip().startswith("---"), "AGENTS.md must not have YAML frontmatter")
         self.assertLessEqual(agents_path.stat().st_size, MAX_RULE_FILE_BYTES)
-        combined_text = agents_text + "\n"
 
         rules_dir = PROJECT_ROOT / ".agents" / "rules"
         workflow_rule = rules_dir / "antigravity-workflow.md"
@@ -1275,7 +1274,6 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             jsonschema.validate(instance=fm, schema=RULE_FRONTMATTER_SCHEMA)
             self.assertGreater(len(body.strip()), 100)
             self.assertLessEqual(rule_file.stat().st_size, MAX_RULE_FILE_BYTES)
-        combined_text += workflow_rule.read_text(encoding="utf-8") + "\n"
 
         shared_agents_path = MONOREPO_ROOT / "shared" / "AGENTS.md"
         self.assertTrue(shared_agents_path.is_file(), "Missing shared/AGENTS.md")
@@ -1284,13 +1282,34 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertLessEqual(len(shared_text.splitlines()), 150)
         self.assertLessEqual(shared_agents_path.stat().st_size, MAX_RULE_FILE_BYTES)
         self.assertIn("Quality, Testing & Implementation Invariants", shared_text)
-        combined_text += shared_text + "\n"
 
-        est_tokens = estimate_tokens(combined_text)
-        self.assertLess(
-            est_tokens,
+        architecture_text = (PROJECT_ROOT / "docs/architecture-and-safety.md").read_text(encoding="utf-8")
+        validate_rule_budget_override(
+            architecture_text,
+            MAX_GLOBAL_RULE_TOKENS,
             MAX_COMBINED_RULE_TOKENS,
-            f"Combined always-on rules heuristic estimate (~{est_tokens:,} est. tokens) exceeds < {MAX_COMBINED_RULE_TOKENS:,} budget",
+            datetime.datetime.now(datetime.timezone.utc).date(),
+        )
+
+        global_deployed_text, combined_deployed_text = collect_always_on_rule_texts(MONOREPO_ROOT, PROJECT_ROOT)
+        shared_header = extract_rendered_shared_header(MONOREPO_ROOT / "setup.sh")
+        global_source_est = estimate_tokens(global_deployed_text.replace(shared_header, "", 1))
+        combined_source_est = estimate_tokens(combined_deployed_text.replace(shared_header, "", 1))
+        global_deployed_est = estimate_tokens(global_deployed_text)
+        combined_deployed_est = estimate_tokens(combined_deployed_text)
+        summary = (
+            f"global: source ~{global_source_est:,}, deployed ~{global_deployed_est:,} (limit < {MAX_GLOBAL_RULE_TOKENS:,}); "
+            f"combined: source ~{combined_source_est:,}, deployed ~{combined_deployed_est:,} (limit < {MAX_COMBINED_RULE_TOKENS:,})"
+        )
+        self.assertLess(
+            global_deployed_est,
+            MAX_GLOBAL_RULE_TOKENS,
+            f"Global always-on rules heuristic estimate exceeds budget ({summary})",
+        )
+        self.assertLess(
+            combined_deployed_est,
+            MAX_COMBINED_RULE_TOKENS,
+            f"Combined always-on rules heuristic estimate exceeds budget ({summary})",
         )
 
     def test_documented_budget_and_browser_environment(self) -> None:
