@@ -3284,6 +3284,148 @@ sys.exit(2)
             finally:
                 os.environ["PATH"] = old_path
 
+    def test_audit_blocklist_monorepo_paths_and_symlink_proposals_and_cwd_root(self) -> None:
+        import contextlib, io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_repo = root / "agent-config"
+            (fake_repo / "antigravity" / ".local").mkdir(parents=True)
+            (fake_repo / "antigravity" / ".env.local").write_text(
+                'AGY_PRIMARY_WORKSPACE="/work/secret-aurora-app"\n', encoding="utf-8"
+            )
+            (fake_repo / "antigravity" / ".local" / "mcp_config.json").write_text(
+                json.dumps({"mcpServers": {"fs": {"args": ["-y", "srv", "/work/secret-mercury-svc"]}}}),
+                encoding="utf-8",
+            )
+            terms = self.scanner.build_auto_blocklist(set(), root / "empty-home", fake_repo)
+            self.assertIn("secret-aurora-app", terms)
+            self.assertIn("secret-mercury-svc", terms)
+
+            # Symlinked --proposals-file must fail closed without publishing.
+            state_dir = root / "state"
+            target = root / "real_proposals.json"
+            self._write_staged(
+                target,
+                [self._valid_proposal("sym-prop")],
+                "20261230-130000-00000001",
+                ["desktop:" + "a" * 64],
+            )
+            sym_proposals = root / "sym_proposals.json"
+            sym_proposals.symlink_to(target)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = self.scanner.run_publish(
+                    self._pub_ns(sym_proposals, state_dir, fake_repo, root / "h", publish_mode="local")
+                )
+            self.assertNotEqual(rc, 0)
+            self.assertIn("held back: schema_validation", buf.getvalue())
+            self.assertFalse((state_dir / "reports").exists())
+
+            # _default_repo_root resolves monorepo root independently of CWD.
+            self.assertEqual(self.scanner._default_repo_root(), REPO_ROOT)
+            parser = self.scanner.build_parser()
+            scan_args = parser.parse_args(["scan", "--repo-root", str(fake_repo)])
+            pub_args = parser.parse_args(["publish", "--proposals-file", str(target), "--repo-root", str(fake_repo)])
+            self.assertEqual(scan_args.repo_root, fake_repo)
+            self.assertEqual(pub_args.repo_root, fake_repo)
+
+    def test_audit_scan_oserror_quarantine_persist_label_limit_and_comment_state(self) -> None:
+        import contextlib, io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Non-PermissionError OSError during transcript read increments unreadable_sessions.
+            brain = root / "brain"
+            tx = brain / "88888888-0000-0000-0000-000000000001" / ".system_generated" / "logs" / "transcript.jsonl"
+            old_ts = (self.now_utc - datetime.timedelta(hours=2)).timestamp()
+            self._write_jsonl(tx, [{"type": "USER_INPUT", "created_at": "2026-12-30T09:00:00Z", "content": "hi"}], old_ts)
+            state_dir_scan = root / "state_scan"
+            out_scan = io.StringIO()
+            with (
+                mock.patch.object(self.scanner, "read_incremental_transcript", side_effect=OSError("disk error")),
+                contextlib.redirect_stdout(out_scan),
+            ):
+                rc_scan = self.scanner.run_scan(self._scan_ns([brain], state_dir_scan, REPO_ROOT, root / "h"))
+            self.assertEqual(rc_scan, 0)
+            self.assertEqual(json.loads(out_scan.getvalue())["unreadable_sessions"], 1)
+
+            # 2. Quarantine strike persists even when gh repo view fails after sanitizer rejection.
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            cfg = root / "cfg.json"
+            log = root / "gh.log"
+            self._make_fake_gh(bin_dir, cfg, log)
+            # Make fake gh fail on `repo view`.
+            shim = bin_dir / "gh"
+            orig_shim = shim.read_text(encoding="utf-8")
+            shim.write_text(
+                orig_shim.replace(
+                    'if args[:2] == ["repo", "view"]:',
+                    'if args[:2] == ["repo", "view"] and cfg.get("fail_repo_view"):\n    sys.exit(1)\nif args[:2] == ["repo", "view"]:',
+                ),
+                encoding="utf-8",
+            )
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{bin_dir}:{old_path}"
+            try:
+                st_q = root / "st_q"
+                sess_key = "desktop:" + "c" * 64
+                staged_bad = root / "staged_bad.json"
+                bad_prop = self._valid_proposal("bad-key", pattern_summary="Key AKIA1234567890ABCDEF leaked.")
+                self._write_staged(staged_bad, [bad_prop], "20261230-130500-00000002", [sess_key])
+                cfg.write_text(json.dumps({"counter_file": str(root / "cq"), "issues": [], "fail_repo_view": True}), encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_q = self.scanner.run_publish(self._pub_ns(staged_bad, st_q, root / "r", root / "h"))
+                self.assertEqual(rc_q, 1)
+                self.assertEqual(self.scanner.load_state(st_q)["sessions"][sess_key]["quarantine_count"], 1)
+
+                # 3. gh label list passes --limit 1000, and comment updates in-memory owner_issues.
+                st_c = root / "st_c"
+                seed_prop = self._valid_proposal(
+                    "same-issue-topic-a",
+                    target_path="shared/AGENTS.md",
+                    target_anchor="sec-0",
+                    distinct_root_sessions=1,
+                )
+                p1 = self._valid_proposal(
+                    "same-issue-topic-a",
+                    target_path="shared/AGENTS.md",
+                    target_anchor="sec-1",
+                    distinct_root_sessions=5,
+                )
+                p2 = self._valid_proposal(
+                    "same-issue-topic-a",
+                    target_path="shared/AGENTS.md",
+                    target_anchor="sec-2",
+                    distinct_root_sessions=5,
+                )
+                open_issue = {
+                    "number": 42,
+                    "state": "open",
+                    "comments": 2,
+                    "user": {"login": "octo"},
+                    "body": self.scanner.render_issue_body(seed_prop, "0000000000000000"),
+                }
+                # Ensure p2 shares target_path + topic_slug and matches open_issue via fallback.
+                cfg.write_text(json.dumps({"counter_file": str(root / "cc"), "issues": [open_issue]}), encoding="utf-8")
+                log.write_text("", encoding="utf-8")
+                staged_two = root / "staged_two.json"
+                self._write_staged(staged_two, [p1, p2], "20261230-131000-00000003", ["desktop:" + "d" * 64])
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_c = self.scanner.run_publish(self._pub_ns(staged_two, st_c, root / "r", root / "h"))
+                self.assertEqual(rc_c, 0)
+                calls = self._gh_calls(log)
+                label_calls = [c for c in calls if c[:2] == ["label", "list"]]
+                self.assertTrue(label_calls)
+                self.assertIn("--limit", label_calls[0])
+                # open_issue started at comments=2; MAX_OPEN_COMMENTS=3 allows only 1 comment total, not 2!
+                comment_calls = [c for c in calls if c[:2] == ["issue", "comment"]]
+                self.assertEqual(len(comment_calls), 1, f"Expected comment cap 3 to stop 2nd comment, got: {calls}")
+            finally:
+                os.environ["PATH"] = old_path
+
 
 if __name__ == "__main__":
     unittest.main()
