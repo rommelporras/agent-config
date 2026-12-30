@@ -285,6 +285,8 @@ class TestClaudeConfig(unittest.TestCase):
             "bash +O extglob -c 'git push'",
             "bash -eo errexit -c 'git push'",
             "bash -oc errexit 'git push'",
+            "bash -c -- 'git push'",
+            "bash -c -o errexit 'git push'",
             "sh -o errexit -c 'rm -rf /'",
         )
         for cmd in blocked:

@@ -465,16 +465,9 @@ check_segment() {
       local want_cmd=0
       while [[ $pos -lt ${#tokens[@]} ]]; do
         local arg="${tokens[$pos]}"
-        if [[ $want_cmd -eq 1 ]]; then
-          analyze_command_string "$arg" $((DEPTH + 1))
-          break
-        fi
         case "$arg" in
           --)
             pos=$((pos + 1))
-            if [[ $want_cmd -eq 1 && $pos -lt ${#tokens[@]} ]]; then
-              analyze_command_string "${tokens[$pos]}" $((DEPTH + 1))
-            fi
             break
             ;;
           --rcfile|--init-file)
@@ -507,6 +500,9 @@ check_segment() {
             ;;
         esac
       done
+      if [[ $want_cmd -eq 1 && $pos -lt ${#tokens[@]} ]]; then
+        analyze_command_string "${tokens[$pos]}" $((DEPTH + 1))
+      fi
       ;;
     eval)
       if [[ $pos -lt ${#tokens[@]} ]]; then
