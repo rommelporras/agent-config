@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install shellcheck, jq, and Python test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck jq
+          python3 -m pip install --no-cache-dir pyyaml jsonschema
+
+      - name: Shell syntax and ShellCheck
+        run: |
+          mapfile -d '' -t shell_scripts < <(git ls-files -z '*.sh')
+          test "${#shell_scripts[@]}" -gt 0
+          bash -n "${shell_scripts[@]}"
+          shellcheck -S warning "${shell_scripts[@]}"
+
+      - name: Validate Antigravity configs
+        run: (cd antigravity && ./setup.sh --validate)
+
+      - name: Run root unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run Antigravity behavioral tests
+        run: ./antigravity/tests/run_tests.sh
