@@ -96,8 +96,10 @@ agent-config/antigravity/
 ├── statusline/statusline.sh             # ANSI statusline (model, cwd, git, ctx, cache, quota, subagents)
 ├── tests/
 │   ├── run_tests.sh                     # Test suite entry point
+│   ├── schemas.py                       # Shared paths, budget constants & JSON schemas
+│   ├── hygiene_helpers.py               # Rule-budget, frontmatter, link & privacy helpers
 │   ├── test_agy_validation.py           # Live agy CLI validation (opt-in) & policy/regex tests
-│   └── test_suite.py                    # Schema, hook, statusline, setup & privacy tests
+│   └── test_*.py                        # Modular schema, hook, statusline, budget, setup & analyzer tests
 ├── AGENTS.md                            # Repo-local governance & verification gates
 ├── .env.example                         # Local workspace & optional Kiro env template
 └── setup.sh                             # Idempotent config materializer & symlink installer
