@@ -48,6 +48,12 @@
       "command(uv run ruff format --check *)",
       "command(uv run mypy *)",
       "command(uv run bandit *)",
+      "command(uvx ruff check *)",
+      "command(uvx mypy *)",
+      "command(agy plugin validate *)",
+      "command(agy agents)",
+      "command(agy agents *)",
+      "command(agy --version)",
       "command(bash -n *)",
       "command(shellcheck *)",
       "command(go vet *)",
@@ -226,7 +232,14 @@
       "command(*aws *cloudformation deploy*)",
       "command(*aws *secretsmanager get-secret-value*)",
       "command(*aws *ssm get-parameter*)",
-      "command(*aws *ecr get-login-password*)"
+      "command(*aws *ecr get-login-password*)",
+      "command(agy)",
+      "command(agy -p*)",
+      "command(agy --print*)",
+      "command(agy * -p *)",
+      "command(agy * --print*)",
+      "command(agy --agent *)",
+      "command(agy * --agent *)"
     ]
   },
   "statusLine": {

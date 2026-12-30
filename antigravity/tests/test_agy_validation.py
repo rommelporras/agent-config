@@ -1,0 +1,252 @@
+"""Live `agy` validation suite and policy/permission guardrails."""
+
+from __future__ import annotations
+
+import fnmatch
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = PROJECT_ROOT.parent
+
+
+def _extract_deny_rule_regex(desktop_permissions_text: str, rule_number: int) -> str:
+    """Extract the `regex:...` pattern for numbered Deny rule `rule_number`."""
+    pattern = rf"(?m)^{rule_number}\.\s.*?\n\s*```text\n\s*regex:([^\n]+)\n\s*```"
+    match = re.search(pattern, desktop_permissions_text)
+    if match is None:
+        raise AssertionError(f"Could not find Deny rule #{rule_number} regex block in desktop-permissions.md")
+    return match.group(1).strip()
+
+
+def _copy_global_skills(dest_skills: Path) -> None:
+    """Copy `antigravity/skills/` and `shared/skills/` into `dest_skills`, failing on collisions."""
+    dest_skills.mkdir(parents=True, exist_ok=True)
+    seen_names: set[str] = set()
+    for source_root in (PROJECT_ROOT / "skills", REPO_ROOT / "shared" / "skills"):
+        for entry in sorted(source_root.iterdir()):
+            if not entry.is_dir():
+                continue
+            if entry.name in seen_names:
+                raise AssertionError(f"Duplicate global skill name: {entry.name}")
+            seen_names.add(entry.name)
+            shutil.copytree(entry, dest_skills / entry.name)
+
+
+class TestLiveAgyValidation(unittest.TestCase):
+    """Run opt-in `agy` CLI validators against repo agents, skills, rules, and hooks."""
+
+    def test_agy_plugin_validate_strict_passes(self) -> None:
+        if os.environ.get("RUN_LIVE_AGY_TESTS") != "1":
+            self.skipTest("live agy tests require RUN_LIVE_AGY_TESTS=1")
+        if not shutil.which("agy"):
+            self.skipTest("agy binary not on PATH")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            temp_root = Path(tmpdir)
+            global_bundle = temp_root / "global-bundle"
+            global_bundle.mkdir()
+            (global_bundle / "plugin.json").write_text(
+                json.dumps({"name": "agy-global-config-check", "description": "Global bundle", "version": "1.0.0"}),
+                encoding="utf-8",
+            )
+            shutil.copytree(PROJECT_ROOT / ".agents" / "agents", global_bundle / "agents")
+            shutil.copytree(PROJECT_ROOT / ".agents" / "rules", global_bundle / "rules")
+            _copy_global_skills(global_bundle / "skills")
+            shutil.copytree(PROJECT_ROOT / "hooks" / "scripts", global_bundle / "scripts")
+
+            hooks_data = json.loads((PROJECT_ROOT / "hooks" / "global-hooks.json").read_text(encoding="utf-8"))
+            for spec in hooks_data.values():
+                for handler in spec.get("SessionStart", []):
+                    handler["command"] = f"./scripts/{Path(handler['command']).name}"
+            (global_bundle / "hooks.json").write_text(json.dumps(hooks_data, indent=2), encoding="utf-8")
+
+            local_bundle = temp_root / "local-bundle"
+            local_bundle.mkdir()
+            (local_bundle / "plugin.json").write_text(
+                json.dumps({"name": "agy-local-skills-check", "description": "Local skills", "version": "1.0.0"}),
+                encoding="utf-8",
+            )
+            shutil.copytree(REPO_ROOT / ".agents" / "skills", local_bundle / "skills")
+
+            for bundle_name, bundle_path in (("global", global_bundle), ("repo-local", local_bundle)):
+                completed = subprocess.run(
+                    ["agy", "plugin", "validate", str(bundle_path), "--strict"],
+                    env={**os.environ, "HOME": tmpdir},
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    completed.returncode,
+                    0,
+                    f"agy plugin validate ({bundle_name}) failed:\n{completed.stdout}\n{completed.stderr}",
+                )
+
+    def test_agy_agents_discovers_code_auditor(self) -> None:
+        if os.environ.get("RUN_LIVE_AGY_TESTS") != "1":
+            self.skipTest("live agy tests require RUN_LIVE_AGY_TESTS=1")
+        if not shutil.which("agy"):
+            self.skipTest("agy binary not on PATH")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home = Path(tmpdir)
+            (home / ".gemini" / "antigravity-cli").mkdir(parents=True)
+            (home / ".gemini" / "config").mkdir(parents=True)
+            (home / ".gemini" / "config" / "agents").symlink_to(PROJECT_ROOT / ".agents" / "agents")
+
+            env = {**os.environ, "HOME": str(home)}
+            completed = subprocess.run(["agy", "agents"], cwd=home, env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertIn("code-auditor", completed.stdout)
+            for subagent_only in (
+                "upgrade-provenance-reviewer",
+                "state-transition-reviewer",
+                "delivery-boundary-reviewer",
+            ):
+                self.assertNotIn(subagent_only, completed.stdout)
+
+    def test_setup_validate_and_live_agy_tests_never_invoke_agy_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            temp_root = Path(tmpdir)
+            bin_dir = temp_root / "bin"
+            bin_dir.mkdir()
+            canary = temp_root / "agy_executed.txt"
+            fake_agy = bin_dir / "agy"
+            fake_agy.write_text(
+                f"#!/usr/bin/env bash\necho executed > {shlex.quote(str(canary))}\nexit 99\n",
+                encoding="utf-8",
+            )
+            fake_agy.chmod(0o755)
+
+            env = dict(os.environ)
+            env.pop("RUN_LIVE_AGY_TESTS", None)
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+
+            completed = subprocess.run(
+                [str(PROJECT_ROOT / "setup.sh"), "--validate"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 0, f"setup.sh --validate failed:\n{completed.stdout}\n{completed.stderr}")
+            self.assertIn(f"[OK] agy detected: {fake_agy}", completed.stdout)
+            self.assertFalse(canary.exists(), "setup.sh --validate must not execute agy")
+
+            live_test_names = sorted(
+                name
+                for name in dir(TestLiveAgyValidation)
+                if name.startswith("test_")
+                and name != "test_setup_validate_and_live_agy_tests_never_invoke_agy_by_default"
+            )
+            self.assertGreaterEqual(len(live_test_names), 2)
+            result = unittest.TestResult()
+            with mock.patch.dict(os.environ, env, clear=True):
+                for test_name in live_test_names:
+                    TestLiveAgyValidation(test_name).run(result)
+            self.assertEqual(result.failures, [])
+            self.assertEqual(result.errors, [])
+            self.assertEqual(len(result.skipped), len(live_test_names))
+            for _, reason in result.skipped:
+                self.assertIn("RUN_LIVE_AGY_TESTS=1", reason)
+            self.assertFalse(canary.exists(), "TestLiveAgyValidation must not execute agy without opt-in")
+
+
+class TestAgyValidationPolicyAndPermissions(unittest.TestCase):
+    """Verify CLI/Desktop/shared-rule alignment for `agy` validation subcommands."""
+
+    def test_settings_allows_agy_validation_and_denies_prompt_sessions(self) -> None:
+        settings = json.loads((PROJECT_ROOT / "settings" / "settings.json").read_text(encoding="utf-8"))
+        allowlist = settings["permissions"]["allow"]
+        denylist = settings["permissions"]["deny"]
+
+        for required_allow in (
+            "command(agy plugin validate *)",
+            "command(agy agents)",
+            "command(agy agents *)",
+            "command(agy --version)",
+            "command(uvx ruff check *)",
+            "command(uvx mypy *)",
+        ):
+            self.assertIn(required_allow, allowlist)
+
+        for required_deny in (
+            "command(agy)",
+            "command(agy -p*)",
+            "command(agy --print*)",
+            "command(agy * -p *)",
+            "command(agy * --print*)",
+            "command(agy --agent *)",
+            "command(agy * --agent *)",
+        ):
+            self.assertIn(required_deny, denylist)
+
+        deny_inner_patterns = [rule[len("command(") : -1] for rule in denylist if rule.startswith("command(")]
+        for allowed_cmd in ("agy plugin validate /tmp/bundle --strict", "agy agents", "agy --version"):
+            for deny_pattern in deny_inner_patterns:
+                self.assertFalse(
+                    fnmatch.fnmatchcase(allowed_cmd, deny_pattern),
+                    f"Deny rule {deny_pattern!r} erroneously matches allowed command {allowed_cmd!r}",
+                )
+
+    def test_desktop_permissions_deny_7_regex_blocks_prompts_and_allows_validation(self) -> None:
+        perms_text = (PROJECT_ROOT / "docs" / "desktop-permissions.md").read_text(encoding="utf-8")
+        raw_regex = _extract_deny_rule_regex(perms_text, 7)
+        for lookaround in ("(?!", "(?=", "(?<"):
+            self.assertNotIn(lookaround, raw_regex, f"Unsupported lookaround {lookaround!r} in Deny #7 regex")
+        compiled = re.compile(raw_regex)
+
+        blocked_commands = (
+            "agy",
+            "agy ",
+            "echo hi && agy",
+            "agy; echo hi",
+            'agy -p "hi"',
+            "agy -p=hi",
+            'agy --print "hi"',
+            'agy --sandbox -p "hi"',
+            "agy --agent code-auditor",
+            "agy --mode auto",
+        )
+        for cmd in blocked_commands:
+            self.assertIsNotNone(compiled.search(cmd), f"Deny #7 regex failed to block: {cmd!r}")
+
+        allowed_commands = (
+            "agy plugin validate /tmp/bundle --strict",
+            "agy agents",
+            "agy --version",
+            "RUN_LIVE_AGY_TESTS=1 ./antigravity/tests/run_tests.sh",
+        )
+        for cmd in allowed_commands:
+            self.assertIsNone(compiled.search(cmd), f"Deny #7 regex erroneously blocked: {cmd!r}")
+
+    def test_shared_policy_and_skill_layout_support_strict_validation(self) -> None:
+        shared_rules = (REPO_ROOT / "shared" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("agy plugin validate", shared_rules)
+        self.assertIn("agy agents", shared_rules)
+        self.assertIn("RUN_LIVE_AGY_TESTS=1", shared_rules)
+        self.assertIn("agy -p", shared_rules)
+
+        global_names: set[str] = set()
+        for skills_dir in (PROJECT_ROOT / "skills", REPO_ROOT / "shared" / "skills", REPO_ROOT / ".agents" / "skills"):
+            entries = [entry for entry in sorted(skills_dir.iterdir()) if entry.is_dir()]
+            self.assertGreater(len(entries), 0, f"Expected at least one skill in {skills_dir}")
+            for entry in entries:
+                self.assertTrue((entry / "SKILL.md").is_file(), f"Missing SKILL.md in {entry}")
+                if skills_dir != REPO_ROOT / ".agents" / "skills":
+                    self.assertNotIn(entry.name, global_names, f"Global skill collision: {entry.name}")
+                    global_names.add(entry.name)
+
+
+if __name__ == "__main__":
+    unittest.main()
