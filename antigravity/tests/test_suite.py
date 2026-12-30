@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from unittest import mock
 
 import jsonschema
 import yaml
@@ -583,6 +584,8 @@ class TestLiveAgyValidation(unittest.TestCase):
     """Run live `agy` CLI validators against actual repo agents, skills, rules, and hooks."""
 
     def test_agy_plugin_validate_strict_passes(self) -> None:
+        if os.environ.get("RUN_LIVE_AGY_TESTS") != "1":
+            self.skipTest("live agy tests require RUN_LIVE_AGY_TESTS=1")
         if not shutil.which("agy"):
             self.skipTest("agy binary not on PATH")
 
@@ -612,6 +615,8 @@ class TestLiveAgyValidation(unittest.TestCase):
             self.assertEqual(res.returncode, 0, f"agy plugin validate failed:\n{res.stdout}\n{res.stderr}")
 
     def test_agy_agents_discovers_code_auditor(self) -> None:
+        if os.environ.get("RUN_LIVE_AGY_TESTS") != "1":
+            self.skipTest("live agy tests require RUN_LIVE_AGY_TESTS=1")
         if not shutil.which("agy"):
             self.skipTest("agy binary not on PATH")
 
@@ -631,6 +636,52 @@ class TestLiveAgyValidation(unittest.TestCase):
                 "delivery-boundary-reviewer",
             ):
                 self.assertNotIn(subagent_only, res.stdout)
+
+    def test_setup_validate_and_live_agy_tests_never_invoke_agy_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            canary = tmp / "agy_executed.txt"
+            fake_agy = bin_dir / "agy"
+            fake_agy.write_text(
+                f"#!/usr/bin/env bash\necho executed > {shlex.quote(str(canary))}\nexit 99\n",
+                encoding="utf-8",
+            )
+            fake_agy.chmod(0o755)
+
+            env = dict(os.environ)
+            env.pop("RUN_LIVE_AGY_TESTS", None)
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+
+            res = subprocess.run(
+                [str(PROJECT_ROOT / "setup.sh"), "--validate"],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(res.returncode, 0, f"setup.sh --validate failed:\n{res.stdout}\n{res.stderr}")
+            self.assertIn(f"[OK] agy detected: {fake_agy}", res.stdout)
+            self.assertFalse(canary.exists(), "setup.sh --validate must not execute agy")
+
+            live_test_names = sorted(
+                name
+                for name in dir(TestLiveAgyValidation)
+                if name.startswith("test_")
+                and name != "test_setup_validate_and_live_agy_tests_never_invoke_agy_by_default"
+            )
+            self.assertGreaterEqual(len(live_test_names), 2)
+            result = unittest.TestResult()
+            with mock.patch.dict(os.environ, env, clear=True):
+                for test_name in live_test_names:
+                    TestLiveAgyValidation(test_name).run(result)
+            self.assertEqual(result.failures, [])
+            self.assertEqual(result.errors, [])
+            self.assertEqual(len(result.skipped), len(live_test_names))
+            for _, reason in result.skipped:
+                self.assertIn("RUN_LIVE_AGY_TESTS=1", reason)
+            self.assertFalse(canary.exists(), "TestLiveAgyValidation must not execute agy without opt-in")
 
 
 class TestLiveHooksAndStatusline(unittest.TestCase):
