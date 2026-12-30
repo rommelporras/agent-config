@@ -124,7 +124,12 @@ is_sensitive_path() {
     .env.example|.env.template)
       return 1
       ;;
-    .env|.env.*|*.pem|credentials.json|.credentials.json|id_rsa|id_ed25519|id_ecdsa)
+    .env|.env.*|*.pem|*.key|credentials.json|.credentials.json|.git-credentials|id_rsa|id_ed25519|id_ecdsa|authorized_keys)
+      return 0
+      ;;
+  esac
+  case "$target" in
+    */.aws/credentials|.aws/credentials|*/.ssh/*|.ssh/*|*/.claude/hooks/*|.claude/hooks/*)
       return 0
       ;;
   esac
@@ -146,12 +151,20 @@ is_root_or_home_target() {
   local raw="$1"
   local norm
   local tilde='~'
+  local home_clean="${HOME%/}"
   norm=$(normalize_path "$raw")
   case "$norm" in
     /|/.|/..|/\*|"$tilde"|"$tilde/"\*|\$HOME|\$\{HOME\}|\$HOME/\*|\$\{HOME\}/\*)
       return 0
       ;;
   esac
+  if [[ -n "$home_clean" && "$home_clean" != "/" ]]; then
+    case "$norm" in
+      "$home_clean"|"$home_clean/"\*)
+        return 0
+        ;;
+    esac
+  fi
   return 1
 }
 
@@ -400,6 +413,9 @@ check_segment() {
           if is_dangerous_device_path "$of_val"; then
             block_msg "Destructive dd device operation '$arg' is blocked."
           fi
+          if is_sensitive_path "$of_val"; then
+            block_msg "dd writes to sensitive file '$of_val'. Edit this file manually in your terminal."
+          fi
         fi
         pos=$((pos + 1))
       done
@@ -453,13 +469,32 @@ check_segment() {
           analyze_command_string "$arg" $((DEPTH + 1))
           break
         fi
-        if [[ "$arg" == "-c" ]] || { [[ "$arg" == -* && "$arg" != --* ]] && [[ "$arg" == *c* ]]; }; then
-          want_cmd=1
-        elif [[ "$arg" == "--" ]]; then
-          break
-        elif [[ "$arg" != -* ]]; then
-          break
-        fi
+        case "$arg" in
+          -o|+o|--rcfile|--init-file)
+            pos=$((pos + 2))
+            continue
+            ;;
+          --rcfile=*|--init-file=*)
+            pos=$((pos + 1))
+            continue
+            ;;
+          -c)
+            want_cmd=1
+            ;;
+          --)
+            break
+            ;;
+          --*)
+            ;;
+          -*)
+            if [[ "$arg" == *c* ]]; then
+              want_cmd=1
+            fi
+            ;;
+          *)
+            break
+            ;;
+        esac
         pos=$((pos + 1))
       done
       ;;
@@ -533,6 +568,87 @@ analyze_command_string() {
         current+="$next"
         i=$((i + 2))
         continue
+      elif [[ "$ch" == "$" && "$next" == "(" ]]; then
+        # Extract double-quoted $(...) command substitution and inspect recursively.
+        local sub_i=$((i + 2))
+        local sub_depth=1
+        local sub_quote=""
+        local sub_cmd=""
+        while [[ $sub_i -lt $len && $sub_depth -gt 0 ]]; do
+          local sc="${str:$sub_i:1}"
+          local sn=""
+          if [[ $((sub_i + 1)) -lt $len ]]; then
+            sn="${str:$((sub_i + 1)):1}"
+          fi
+          if [[ "$sub_quote" == "'" ]]; then
+            [[ "$sc" == "'" ]] && sub_quote=""
+            sub_cmd+="$sc"
+            sub_i=$((sub_i + 1))
+          elif [[ "$sub_quote" == '"' ]]; then
+            if [[ "$sc" == "\\" && -n "$sn" ]]; then
+              sub_cmd+="${sc}${sn}"
+              sub_i=$((sub_i + 2))
+            else
+              [[ "$sc" == '"' ]] && sub_quote=""
+              sub_cmd+="$sc"
+              sub_i=$((sub_i + 1))
+            fi
+          else
+            if [[ "$sc" == "\\" && -n "$sn" ]]; then
+              sub_cmd+="${sc}${sn}"
+              sub_i=$((sub_i + 2))
+            elif [[ "$sc" == "'" || "$sc" == '"' ]]; then
+              sub_quote="$sc"
+              sub_cmd+="$sc"
+              sub_i=$((sub_i + 1))
+            elif [[ "$sc" == "(" ]]; then
+              sub_depth=$((sub_depth + 1))
+              sub_cmd+="$sc"
+              sub_i=$((sub_i + 1))
+            elif [[ "$sc" == ")" ]]; then
+              sub_depth=$((sub_depth - 1))
+              if [[ $sub_depth -gt 0 ]]; then
+                sub_cmd+="$sc"
+              fi
+              sub_i=$((sub_i + 1))
+            else
+              sub_cmd+="$sc"
+              sub_i=$((sub_i + 1))
+            fi
+          fi
+        done
+        if [[ -n "$sub_cmd" ]]; then
+          analyze_command_string "$sub_cmd" $((DEPTH + 1))
+        fi
+        current+="\$(${sub_cmd})"
+        i=$sub_i
+        continue
+      elif [[ "$ch" == '`' ]]; then
+        local bt_i=$((i + 1))
+        local bt_cmd=""
+        while [[ $bt_i -lt $len ]]; do
+          local bc="${str:$bt_i:1}"
+          local bn=""
+          if [[ $((bt_i + 1)) -lt $len ]]; then
+            bn="${str:$((bt_i + 1)):1}"
+          fi
+          if [[ "$bc" == "\\" && -n "$bn" ]]; then
+            bt_cmd+="$bn"
+            bt_i=$((bt_i + 2))
+          elif [[ "$bc" == '`' ]]; then
+            bt_i=$((bt_i + 1))
+            break
+          else
+            bt_cmd+="$bc"
+            bt_i=$((bt_i + 1))
+          fi
+        done
+        if [[ -n "$bt_cmd" ]]; then
+          analyze_command_string "$bt_cmd" $((DEPTH + 1))
+        fi
+        current+="\`${bt_cmd}\`"
+        i=$bt_i
+        continue
       else
         current+="$ch"
         i=$((i + 1))
@@ -588,6 +704,33 @@ analyze_command_string() {
           has_token=1
           i=$((i + 1))
         fi
+        ;;
+      '`')
+        local bt_i=$((i + 1))
+        local bt_cmd=""
+        while [[ $bt_i -lt $len ]]; do
+          local bc="${str:$bt_i:1}"
+          local bn=""
+          if [[ $((bt_i + 1)) -lt $len ]]; then
+            bn="${str:$((bt_i + 1)):1}"
+          fi
+          if [[ "$bc" == "\\" && -n "$bn" ]]; then
+            bt_cmd+="$bn"
+            bt_i=$((bt_i + 2))
+          elif [[ "$bc" == '`' ]]; then
+            bt_i=$((bt_i + 1))
+            break
+          else
+            bt_cmd+="$bc"
+            bt_i=$((bt_i + 1))
+          fi
+        done
+        if [[ -n "$bt_cmd" ]]; then
+          analyze_command_string "$bt_cmd" $((DEPTH + 1))
+        fi
+        current+="\`${bt_cmd}\`"
+        has_token=1
+        i=$bt_i
         ;;
       "'"|'"')
         quote="$ch"

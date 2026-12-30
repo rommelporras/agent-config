@@ -103,6 +103,10 @@ class TestClaudeConfig(unittest.TestCase):
             "Write(./.claude/settings.json)",
             "Edit(./.claude/settings.local.json)",
             "Write(./.claude/settings.local.json)",
+            "Edit(~/.claude/hooks/**)",
+            "Write(~/.claude/hooks/**)",
+            "Edit(./.claude/hooks/**)",
+            "Write(./.claude/hooks/**)",
         }
         self.assertTrue(expected_denies.issubset(deny), f"Missing denies: {expected_denies - deny}")
 
@@ -159,9 +163,15 @@ class TestClaudeConfig(unittest.TestCase):
             ".env.local",
             "dir/.env.production",
             "certs/server.pem",
+            "private.key",
             "/tmp/id_rsa",
             "/tmp/id_ed25519",
             "config/credentials.json",
+            "~/.aws/credentials",
+            "~/.git-credentials",
+            "~/.ssh/authorized_keys",
+            "~/.claude/hooks/bash-write-protect.sh",
+            "./.claude/hooks/protect-sensitive.sh",
         )
         for path in blocked:
             with self.subTest(blocked=path):
@@ -192,6 +202,7 @@ class TestClaudeConfig(unittest.TestCase):
             "aws_key = 'AKIA1234567890ABCDEF'",
             "sts_key = 'ASIA1234567890ABCDEF'",
             "gh_tok = 'ghp_" + ("a" * 36) + "'",
+            "gh_fg = 'github_pat_" + ("A" * 22) + "_" + ("B" * 59) + "'",
             "gl_tok = 'glpat-" + ("b" * 20) + "'",
             "ant_tok = 'sk-ant-api03-" + ("c" * 80) + "'",
             "oai_tok = 'sk-proj-" + ("d" * 40) + "'",
@@ -217,11 +228,18 @@ class TestClaudeConfig(unittest.TestCase):
         if shutil.which("jq") is None:
             self.skipTest("jq not installed")
 
-        for cmd in ("rm -rf /tmp/build", "rm -rf /tmp/safe", "git status", "echo hi > .env.example"):
+        for cmd in (
+            "rm -rf /tmp/build",
+            "rm -rf /tmp/safe",
+            "git status",
+            "echo hi > .env.example",
+            "echo '$(git push)'",
+        ):
             with self.subTest(allowed=cmd):
                 res = self.run_hook("bash-write-protect.sh", {"tool_input": {"command": cmd}})
                 self.assertEqual(res.returncode, 0, res.stderr)
 
+        home_dir = os.environ.get("HOME", "/tmp").rstrip("/")
         blocked = (
             "rm -rf /",
             "rm -rf /*",
@@ -238,14 +256,25 @@ class TestClaudeConfig(unittest.TestCase):
             "rm -rf /var/tmp/../..",
             "rm -rf $HOME/sub/..",
             "rm -rf ~/sub/..",
+            f"rm -rf {home_dir}",
+            f"rm -rf {home_dir}/*",
             "chmod -R 777 /tmp/..",
             "rm -rf ${HOME}",
             "rm -rf ${HOME}/*",
             "echo a > ${HOME}/.env",
+            "echo a > ~/.claude/hooks/bash-write-protect.sh",
             "tee ${HOME}/.env",
             "echo x | tee ok .env",
+            "dd if=foo of=.env",
             "git push",
             "git -C repo push",
+            'echo "$(git push)"',
+            'echo "$(rm -rf /)"',
+            'echo "$(echo x > .env)"',
+            "`git push`",
+            'echo "`rm -rf /`"',
+            "bash --rcfile /dev/null -c 'git push'",
+            "sh -o errexit -c 'rm -rf /'",
         )
         for cmd in blocked:
             with self.subTest(blocked=cmd):
@@ -287,6 +316,65 @@ class TestClaudeConfig(unittest.TestCase):
                     self.assertEqual(res.returncode, 0, res.stderr)
                     plain = ANSI_RE.sub("", res.stdout).strip()
                     self.assertEqual(plain, expected)
+
+    def test_statusline_rejects_arithmetic_injection_and_non_numeric_fields(self):
+        if shutil.which("jq") is None:
+            self.skipTest("jq not installed")
+
+        script = CLAUDE_DIR / "statusline-command.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            canary = Path(tmp) / "pwned"
+            payload = {
+                "workspace": {"current_dir": "/tmp/ws"},
+                "context_window": {"remaining_percentage": "not-a-num"},
+                "cost": {
+                    "total_cost_usd": "NaN!",
+                    "total_lines_added": "1+1",
+                    "total_lines_removed": "bad",
+                    "total_duration_ms": f"a[$(touch {canary})]",
+                },
+                "rate_limits": {"five_hour": {"used_percentage": "oops"}},
+            }
+            res = subprocess.run(
+                ["bash", str(script)],
+                input=json.dumps(payload),
+                env={"HOME": tmp, "PATH": self.safe_path},
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stderr, "")
+            self.assertFalse(canary.exists(), "statusline-command.sh executed injected expression")
+
+    def test_catalog_hooks_handle_unset_tmux_and_relative_paths(self):
+        tmux_script = CLAUDE_DIR / "catalog/hooks/tmux-reminder.sh"
+        env_no_tmux = {"HOME": os.environ.get("HOME", "/tmp"), "PATH": self.safe_path}
+        res_tmux = subprocess.run(
+            ["bash", str(tmux_script)],
+            input=json.dumps({"tool_input": {"command": "pytest"}}),
+            env=env_no_tmux,
+            text=True,
+            capture_output=True,
+            timeout=5,
+        )
+        self.assertEqual(res_tmux.returncode, 0, res_tmux.stderr)
+        self.assertIn("tmux", res_tmux.stderr.lower())
+
+        fmt_script = CLAUDE_DIR / "catalog/hooks/post-edit-format.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "foo.ts"
+            target.write_text("const value = 1;\n", encoding="utf-8")
+            res_fmt = subprocess.run(
+                ["bash", str(fmt_script)],
+                cwd=tmp,
+                input=json.dumps({"tool_input": {"file_path": "foo.ts"}}),
+                env=env_no_tmux,
+                text=True,
+                capture_output=True,
+                timeout=5,
+            )
+            self.assertEqual(res_fmt.returncode, 0, res_fmt.stderr)
 
     def test_privacy_and_markdown_link_and_fence_hygiene(self):
         targets = sorted(p for p in CLAUDE_DIR.rglob("*") if p.is_file())

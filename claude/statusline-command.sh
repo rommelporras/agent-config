@@ -65,8 +65,8 @@ if [ -n "$model" ]; then
 fi
 
 # context window remaining (color-coded)
-if [ -n "$remaining" ]; then
-    pct=$(printf "%.0f" "$remaining")
+if [[ "$remaining" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    pct=$(LC_ALL=C printf "%.0f" "$remaining")
     if [ "$pct" -gt 50 ]; then
         ctx_color="${GREEN}"
     elif [ "$pct" -gt 20 ]; then
@@ -78,23 +78,27 @@ if [ -n "$remaining" ]; then
 fi
 
 # session cost
-if [ -n "$cost" ] && [ "$cost" != "0" ]; then
-    formatted_cost=$(printf "%.2f" "$cost")
+if [[ "$cost" =~ ^[0-9]+([.][0-9]+)?$ ]] && [ "$cost" != "0" ]; then
+    formatted_cost=$(LC_ALL=C printf "%.2f" "$cost")
     line+="${SEP} \$${formatted_cost}"
 fi
 
 # lines changed
-if [ -n "$lines_added" ] || [ -n "$lines_removed" ]; then
-    added="${lines_added:-0}"
-    removed="${lines_removed:-0}"
-    if [ "$added" -gt 0 ] || [ "$removed" -gt 0 ]; then
-        line+="${SEP} ${DIM}±${RESET} ${GREEN}+${added}${RESET} ${RED}-${removed}${RESET}"
-    fi
+added=0
+removed=0
+if [[ "$lines_added" =~ ^[0-9]+$ ]]; then
+    added="$lines_added"
+fi
+if [[ "$lines_removed" =~ ^[0-9]+$ ]]; then
+    removed="$lines_removed"
+fi
+if [ "$added" -gt 0 ] || [ "$removed" -gt 0 ]; then
+    line+="${SEP} ${DIM}±${RESET} ${GREEN}+${added}${RESET} ${RED}-${removed}${RESET}"
 fi
 
 # rate limit (5-hour window)
-if [ -n "$rate_5h" ]; then
-    rate_pct=$(printf "%.0f" "$rate_5h")
+if [[ "$rate_5h" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    rate_pct=$(LC_ALL=C printf "%.0f" "$rate_5h")
     if [ "$rate_pct" -gt 80 ]; then
         rate_color="${RED}"
     elif [ "$rate_pct" -gt 50 ]; then
@@ -106,7 +110,7 @@ if [ -n "$rate_5h" ]; then
 fi
 
 # session duration
-if [ -n "$duration_ms" ]; then
+if [[ "$duration_ms" =~ ^[0-9]+$ ]]; then
     total_secs=$((duration_ms / 1000))
     hours=$((total_secs / 3600))
     mins=$(( (total_secs % 3600) / 60 ))
