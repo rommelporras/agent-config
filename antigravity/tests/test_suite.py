@@ -1047,7 +1047,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertIn(">= 3", commit_text)
         self.assertIn("Repo-Convention-First", commit_text)
         signoff_text = (PROJECT_ROOT / "skills" / "milestone-signoff" / "SKILL.md").read_text(encoding="utf-8")
-        for marker in ("Ready for independent review", "PASS", "BLOCKED", "code inspection"):
+        for marker in ("Ready for independent review", "PASS", "BLOCKED", "code inspection", "invoke_subagent"):
             self.assertIn(marker, signoff_text)
         retro_text = (PROJECT_ROOT / "skills" / "retro" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("analyze_usage.py", retro_text)
@@ -1057,6 +1057,8 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         workflow_text = (PROJECT_ROOT / ".agents" / "rules" / "antigravity-workflow.md").read_text(encoding="utf-8")
         self.assertIn("/boost", workflow_text)
         self.assertIn("Attack the premise", workflow_text)
+        self.assertIn("invoke_subagent", workflow_text)
+        self.assertIn("never emit a copy-ready reviewer prompt", workflow_text)
         no_comments_text = (MONOREPO_ROOT / "shared" / "skills" / "no-comments" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("REVIEW", no_comments_text)
         investigate_text = (MONOREPO_ROOT / "shared" / "skills" / "investigate-first" / "SKILL.md").read_text(encoding="utf-8")
