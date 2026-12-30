@@ -14,6 +14,7 @@ import math
 import os
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -942,6 +943,14 @@ def run_scan(args: argparse.Namespace) -> int:
         )
         return 0
 
+    flagged_keys = {item["session_key"] for item in flagged_sessions}
+    ephemeral_cursors: dict[str, dict[str, Any]] = {}
+    for _, bundle, _ in root_entries:
+        if bundle["salted_key"] in flagged_keys:
+            ephemeral_cursors[bundle["salted_key"]] = bundle["cursor"]
+    if ephemeral_cursors:
+        save_json_atomic(state_dir / "last-scan-cursors.json", ephemeral_cursors)
+
     output = {
         "schema_version": STATE_SCHEMA_VERSION,
         "root_sessions_checked": len(root_entries),
@@ -955,6 +964,7 @@ def run_scan(args: argparse.Namespace) -> int:
         "flagged_count": len(flagged_sessions),
         "single_session_candidates": single_session_candidates,
         "flagged_sessions": flagged_sessions,
+        "session_cursors": ephemeral_cursors,
     }
     sys.stdout.write(json.dumps(output, indent=2) + "\n")
     return 0
@@ -1333,3 +1343,603 @@ def sanitize_proposal(
         return True, None
     except Exception:
         return False, "sanitizer_error"
+
+
+FINGERPRINT_COMMENT_RE = re.compile(r"<!--\s*learn-brain-sweep:fp=(v1:[0-9a-f]{16})\s*-->")
+FINGERPRINT_VISIBLE_RE = re.compile(r"Fingerprint:\s*`fp:(v1:[0-9a-f]{16})`")
+TARGET_LINE_RE = re.compile(r"^Target:\s*`?([^`\n]+)`?\s*$", re.MULTILINE)
+TOPIC_LINE_RE = re.compile(r"^Topic:\s*`?([^`\n]+)`?\s*$", re.MULTILINE)
+GH_TIMEOUT_S = 30
+MAX_OPEN_COMMENTS = 3
+COMMENT_COOLDOWN_DAYS = 7
+COMMENT_MIN_SESSION_DELTA = 3
+
+
+def compute_fingerprint(target_path: str, target_anchor: str, topic_slug: str) -> str:
+    """Compute stable dedup fingerprint `fp:v1:<16-hex>`."""
+    raw = f"v1:{target_path}:{target_anchor}:{topic_slug}".encode("utf-8")
+    return f"fp:v1:{hashlib.sha256(raw).hexdigest()[:16]}"
+
+
+def render_issue_body(proposal: dict[str, Any], fp: str, prev_issue_number: int | None = None) -> str:
+    """Render sanitized GitHub Issue/digest body with visible fingerprint and zero granular timestamps."""
+    fp_token = fp.removeprefix("fp:")
+    surfaces = ", ".join(sorted(set(proposal.get("surfaces_seen", []))))
+    lines = [
+        f"Target: `{proposal['target_path']}` (anchor: `{proposal['target_anchor']}`)",
+        f"Topic: `{proposal['topic_slug']}`",
+        f"Fingerprint: `{fp}`",
+        f"Signal: `{proposal['signal_class']}` · Enforcement: `{proposal['enforcement_level']}` · "
+        f"Distinct root sessions (30d window): `{proposal['distinct_root_sessions']}` · Surfaces: `{surfaces}`",
+    ]
+    if prev_issue_number is not None:
+        lines.append(f"Follow-up regression referencing #{prev_issue_number}.")
+    lines.extend(
+        [
+            "",
+            "### Pattern Summary",
+            str(proposal["pattern_summary"]),
+            "",
+            "### Root Cause",
+            str(proposal["root_cause"]),
+            "",
+            "### Proposed Change",
+            str(proposal["proposed_change"]),
+            "",
+            "### Verification",
+            f"`{proposal['verification_cmd']}`",
+            "",
+            f"<!-- {SKILL_NAME}:fp={fp_token} -->",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+def _parse_concatenated_json_arrays(stdout: str) -> list[dict[str, Any]]:
+    """Parse one or more concatenated JSON arrays emitted by `gh api --paginate`."""
+    items: list[dict[str, Any]] = []
+    decoder = json.JSONDecoder()
+    idx = 0
+    length = len(stdout)
+    while idx < length:
+        while idx < length and stdout[idx].isspace():
+            idx += 1
+        if idx >= length:
+            break
+        obj, end_idx = decoder.raw_decode(stdout, idx)
+        idx = end_idx
+        if isinstance(obj, list):
+            for entry in obj:
+                if isinstance(entry, dict):
+                    items.append(entry)
+        elif isinstance(obj, dict):
+            items.append(obj)
+    return items
+
+
+def fetch_owner_issues(gh_bin: str, owner_repo: str) -> tuple[str, list[dict[str, Any]]]:
+    """Fetch paginated issues authored strictly by the authenticated owner, excluding PRs."""
+    user_res = subprocess.run(
+        [gh_bin, "api", "user", "--jq", ".login"],
+        capture_output=True,
+        text=True,
+        shell=False,
+        timeout=GH_TIMEOUT_S,
+        check=False,
+    )
+    if user_res.returncode != 0 or not user_res.stdout.strip():
+        raise RuntimeError(f"Failed to resolve authenticated GitHub login (exit {user_res.returncode})")
+    owner = user_res.stdout.strip()
+
+    issues_res = subprocess.run(
+        [gh_bin, "api", f"repos/{owner_repo}/issues?state=all&creator={owner}&per_page=100", "--paginate"],
+        capture_output=True,
+        text=True,
+        shell=False,
+        timeout=GH_TIMEOUT_S,
+        check=False,
+    )
+    if issues_res.returncode != 0:
+        raise RuntimeError(f"Failed to list owner issues (exit {issues_res.returncode})")
+
+    raw_items = _parse_concatenated_json_arrays(issues_res.stdout)
+    filtered: list[dict[str, Any]] = []
+    for item in raw_items:
+        if "pull_request" in item:
+            continue
+        author = item.get("user", {})
+        if not isinstance(author, dict) or author.get("login") != owner:
+            continue
+        filtered.append(item)
+    return owner, filtered
+
+
+def _extract_body_fingerprint(body: str) -> str | None:
+    """Extract `fp:v1:<hex>` from HTML comment or visible metadata row."""
+    match = FINGERPRINT_COMMENT_RE.search(body)
+    if match:
+        return f"fp:{match.group(1)}"
+    match_vis = FINGERPRINT_VISIBLE_RE.search(body)
+    if match_vis:
+        return f"fp:{match_vis.group(1)}"
+    return None
+
+
+def match_existing_issue(
+    proposal: dict[str, Any],
+    fp: str,
+    issues: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Match an owner-authored issue by fingerprint marker or fallback normalized (Target, Topic)."""
+    for item in issues:
+        body = str(item.get("body") or "")
+        if _extract_body_fingerprint(body) == fp:
+            return item
+
+    want_target = str(proposal["target_path"]).strip().lower()
+    want_topic = str(proposal["topic_slug"]).strip().lower()
+    for item in issues:
+        body = str(item.get("body") or "")
+        t_match = TARGET_LINE_RE.search(body)
+        k_match = TOPIC_LINE_RE.search(body)
+        if not t_match or not k_match:
+            continue
+        target_field = t_match.group(1).strip().lower()
+        topic_field = k_match.group(1).strip().lower()
+        if (target_field == want_target or target_field.startswith(want_target + " ")) and topic_field == want_topic:
+            return item
+    return None
+
+
+def decide_issue_action(
+    proposal: dict[str, Any],
+    fp: str,
+    existing: dict[str, Any] | None,
+    open_audit_count: int,
+    opts: dict[str, Any],
+) -> str:
+    """Return one of: create, comment, suppress, skip_open_cap, skip_sweep_cap."""
+    _ = fp
+    max_per_sweep = int(opts.get("max_issues_per_sweep", 3))
+    max_open = int(opts.get("max_open_issues", 10))
+    created = int(opts.get("created_this_sweep", 0))
+    now_utc: datetime.datetime = opts.get("now_utc") or datetime.datetime.now(datetime.timezone.utc)
+
+    if existing is None:
+        if open_audit_count >= max_open:
+            return "skip_open_cap"
+        if created >= max_per_sweep:
+            return "skip_sweep_cap"
+        return "create"
+
+    state = str(existing.get("state") or "").lower()
+    reason = existing.get("state_reason")
+    if state == "closed":
+        if reason == "not_planned":
+            return "suppress"
+        closed_dt = _parse_iso_utc(existing.get("closed_at_iso") or existing.get("closed_at"))
+        started_isos: list[str] = list(opts.get("qualifying_session_started_isos", []))
+        if closed_dt is None or not started_isos:
+            return "suppress"
+        has_new_post_fix = any(
+            (dt := _parse_iso_utc(raw_iso)) is not None and dt > closed_dt
+            for raw_iso in started_isos
+        )
+        if not has_new_post_fix:
+            return "suppress"
+        if open_audit_count >= max_open:
+            return "skip_open_cap"
+        if created >= max_per_sweep:
+            return "skip_sweep_cap"
+        return "create"
+
+    if state == "open":
+        last_count = int(existing.get("last_session_count", 0))
+        comment_count = int(existing.get("comment_count", 0))
+        if comment_count >= MAX_OPEN_COMMENTS:
+            return "suppress"
+        if int(proposal.get("distinct_root_sessions", 0)) < last_count + COMMENT_MIN_SESSION_DELTA:
+            return "suppress"
+        last_comment_dt = _parse_iso_utc(existing.get("last_comment_at_iso"))
+        if last_comment_dt is not None:
+            if (now_utc - last_comment_dt) < datetime.timedelta(days=COMMENT_COOLDOWN_DAYS):
+                return "suppress"
+        return "comment"
+
+    return "suppress"
+
+
+def _load_tracked_files(repo_root: Path) -> set[str]:
+    """Return tracked repository file paths via `git ls-files`."""
+    res = subprocess.run(
+        ["git", "ls-files"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        shell=False,
+        timeout=15,
+        check=False,
+    )
+    if res.returncode != 0:
+        return set()
+    return {line.strip() for line in res.stdout.splitlines() if line.strip()}
+
+
+def _write_text_atomic_0600(target_path: Path, text: str) -> None:
+    """Atomically write UTF-8 text with mode 0600, fsync, and symlink rejection."""
+    open_state_dir(target_path.parent)
+    _assert_not_symlink(target_path)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=".md", dir=target_path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        os.chmod(tmp_path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        _assert_not_symlink(target_path)
+        os.replace(tmp_path, target_path)
+        _fsync_dir(target_path.parent)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _quarantine_sessions(state: dict[str, Any], session_keys: list[str], now_utc: datetime.datetime) -> None:
+    """Increment quarantine_count for sessions; transition to skipped_unsanitizable on 2nd strike."""
+    sessions = state.setdefault("sessions", {})
+    now_iso = _format_iso_utc(now_utc)
+    for key in session_keys:
+        entry = sessions.get(key)
+        if not isinstance(entry, dict):
+            entry = {
+                "last_line_index": 0,
+                "byte_offset": 0,
+                "head_len": 0,
+                "head_hash": "",
+                "started_at_iso": None,
+                "ended_at_iso": None,
+                "status": "swept",
+                "quarantine_count": 0,
+                "updated_at_iso": now_iso,
+            }
+            sessions[key] = entry
+        count = int(entry.get("quarantine_count", 0)) + 1
+        entry["quarantine_count"] = count
+        entry["updated_at_iso"] = now_iso
+        if count >= 2:
+            entry["status"] = "skipped_unsanitizable"
+
+
+def _persist_local_digest(
+    state_dir: Path,
+    sweep_id: str,
+    now_utc: datetime.datetime,
+    items: list[tuple[str, dict[str, Any], str]],
+) -> Path:
+    """Write 0600 local digest markdown and `held_local` outbox JSON records."""
+    reports_dir = state_dir / "reports"
+    outbox_dir = state_dir / "outbox"
+    open_state_dir(reports_dir)
+    open_state_dir(outbox_dir)
+    sections = [f"# {SKILL_NAME} Local Digest ({now_utc.date().isoformat()})", ""]
+    for fp, proposal, body in items:
+        save_json_atomic(
+            outbox_dir / f"{fp.replace(':', '_')}.json",
+            {
+                "fingerprint": fp,
+                "proposal": proposal,
+                "body": body,
+                "status": "held_local",
+                "updated_at_iso": _format_iso_utc(now_utc),
+            },
+        )
+        sections.append(f"## `{proposal['topic_slug']}` (`{fp}`)")
+        sections.append(body)
+    report_path = reports_dir / f"{now_utc.date().isoformat()}-{sweep_id}.md"
+    _write_text_atomic_0600(report_path, "\n".join(sections).rstrip() + "\n")
+    return report_path
+
+
+def run_publish(args: argparse.Namespace) -> int:
+    """Validate, sanitize, and atomically publish proposals (local 0600 default or gated GitHub Issues)."""
+    home = Path(getattr(args, "home", None) or Path.home())
+    repo_root = Path(getattr(args, "repo_root", None) or Path.cwd()).resolve()
+    now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.timezone.utc)
+    if getattr(args, "state_dir", None):
+        state_dir = Path(args.state_dir)
+    else:
+        xdg_state = Path(os.environ.get("XDG_STATE_HOME", str(home / ".local" / "state")))
+        state_dir = xdg_state / DEFAULT_STATE_REL
+
+    open_state_dir(state_dir)
+    try:
+        lock_fd = acquire_sweep_lock(state_dir)
+    except LockBusyError:
+        sys.stderr.write(f"Another {SKILL_NAME} sweep holds the state lock.\n")
+        return LOCK_EXIT_CODE
+
+    try:
+        state = load_state(state_dir)
+        raw_payload = json.loads(Path(args.proposals_file).read_text(encoding="utf-8"))
+        tracked_files: set[str] = (
+            set(args.tracked_files)
+            if getattr(args, "tracked_files", None) is not None
+            else _load_tracked_files(repo_root)
+        )
+        contributing_sessions: list[str] = list(raw_payload.get("contributing_sessions", []))
+        sweep_id = str(raw_payload.get("sweep_id", now_utc.strftime("%Y%m%d-%H%M%S-00000000")))
+
+        try:
+            proposals = validate_proposals_schema(raw_payload, tracked_files)
+        except Exception as exc:
+            _quarantine_sessions(state, contributing_sessions, now_utc)
+            save_state_atomic(state_dir, state)
+            sys.stdout.write(f"held back: schema_validation ({type(exc).__name__})\n")
+            return 1
+
+        blocklist = build_auto_blocklist(set(), home, repo_root)
+        runtime_terms = load_runtime_terms(os.environ, repo_root)
+        has_nonempty_blocklist = bool(_load_privacy_blocklist_entries(repo_root))
+
+        accepted: list[tuple[str, dict[str, Any], str]] = []
+        rejected_categories: list[str] = []
+        for proposal in proposals:
+            ok, category = sanitize_proposal(proposal, blocklist, tracked_files, runtime_terms)
+            if not ok:
+                rejected_categories.append(category or "sanitizer_error")
+                continue
+            fp = compute_fingerprint(proposal["target_path"], proposal["target_anchor"], proposal["topic_slug"])
+            accepted.append((fp, proposal, render_issue_body(proposal, fp)))
+
+        if rejected_categories:
+            _quarantine_sessions(state, contributing_sessions, now_utc)
+            for cat in rejected_categories:
+                sys.stdout.write(f"held back: {cat}\n")
+
+        # Load pending cursors from last scan (never persisted until publish succeeds).
+        pending_cursors_path = state_dir / "last-scan-cursors.json"
+        pending_cursors: dict[str, dict[str, Any]] = {}
+        if pending_cursors_path.is_file() and not pending_cursors_path.is_symlink():
+            try:
+                loaded = json.loads(pending_cursors_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    pending_cursors = loaded
+            except (OSError, json.JSONDecodeError):
+                pending_cursors = {}
+
+        if args.publish_mode == "local":
+            if accepted:
+                _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
+            if not rejected_categories:
+                for key, cur in pending_cursors.items():
+                    state["sessions"][key] = cur
+            save_state_atomic(state_dir, state)
+            return 0
+
+        # github-issue mode
+        issue_repo = getattr(args, "issue_repo", None)
+        if not issue_repo or "/" not in issue_repo:
+            sys.stderr.write("Missing valid --issue-repo <owner>/<repo> for github-issue mode.\n")
+            return 1
+        gh_bin = shutil.which("gh")
+        if not gh_bin:
+            sys.stderr.write("gh CLI not found on PATH.\n")
+            return 1
+
+        repo_res = subprocess.run(
+            [gh_bin, "repo", "view", issue_repo, "--json", "isPrivate,owner"],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=GH_TIMEOUT_S,
+            check=False,
+        )
+        if repo_res.returncode != 0:
+            sys.stderr.write(f"Failed to inspect repository visibility (exit {repo_res.returncode}).\n")
+            return 1
+        repo_info = json.loads(repo_res.stdout)
+        is_private = bool(repo_info.get("isPrivate", False))
+        if not is_private:
+            approved_public = bool(getattr(args, "allow_public_repo", False)) and (
+                has_nonempty_blocklist or bool(getattr(args, "confirm_empty_blocklist", False))
+            )
+            if not approved_public:
+                if accepted:
+                    _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
+                sys.stdout.write("held back: public_repo_requires_opt_in\n")
+                save_state_atomic(state_dir, state)
+                return 0
+
+        label = getattr(args, "label", "enhancement") or "enhancement"
+        label_res = subprocess.run(
+            [gh_bin, "label", "list", "--repo", issue_repo, "--json", "name"],
+            capture_output=True,
+            text=True,
+            shell=False,
+            timeout=GH_TIMEOUT_S,
+            check=False,
+        )
+        if label_res.returncode != 0:
+            sys.stderr.write(f"Failed to list labels (exit {label_res.returncode}).\n")
+            return 1
+        existing_labels = {entry.get("name") for entry in json.loads(label_res.stdout) if isinstance(entry, dict)}
+        if label not in existing_labels:
+            sys.stderr.write(f"Required label {label!r} not found in {issue_repo}; refusing to create labels.\n")
+            return 1
+
+        _, owner_issues = fetch_owner_issues(gh_bin, issue_repo)
+        open_audit_count = sum(
+            1
+            for item in owner_issues
+            if str(item.get("state", "")).lower() == "open"
+            and _extract_body_fingerprint(str(item.get("body") or "")) is not None
+        )
+
+        # Persist outbox items as pending_publish BEFORE calling gh or advancing cursors.
+        outbox_dir = state_dir / "outbox"
+        open_state_dir(outbox_dir)
+        pending_items: list[tuple[Path, dict[str, Any]]] = []
+        seen_fps: set[str] = set()
+        for fp, proposal, body in accepted:
+            ob_path = outbox_dir / f"{fp.replace(':', '_')}.json"
+            record = {
+                "fingerprint": fp,
+                "proposal": proposal,
+                "body": body,
+                "status": "pending_publish",
+                "updated_at_iso": _format_iso_utc(now_utc),
+            }
+            if ob_path.is_file() and not ob_path.is_symlink():
+                try:
+                    prev = json.loads(ob_path.read_text(encoding="utf-8"))
+                    if prev.get("status") == "published":
+                        continue
+                except (OSError, json.JSONDecodeError):
+                    pass
+            save_json_atomic(ob_path, record)
+            pending_items.append((ob_path, record))
+            seen_fps.add(fp)
+
+        # Retry any previously queued pending_publish outbox items.
+        for ob_path in sorted(outbox_dir.glob("*.json")):
+            if ob_path.is_symlink():
+                continue
+            try:
+                prev = json.loads(ob_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(prev, dict) and prev.get("status") == "pending_publish" and prev.get("fingerprint") not in seen_fps:
+                pending_items.append((ob_path, prev))
+
+        started_isos = [
+            str(cur["started_at_iso"])
+            for cur in pending_cursors.values()
+            if isinstance(cur, dict) and cur.get("started_at_iso")
+        ]
+        created_this_sweep = 0
+        had_failure = False
+
+        for ob_path, record in pending_items:
+            fp = str(record["fingerprint"])
+            proposal = record["proposal"]
+            existing_issue = match_existing_issue(proposal, fp, owner_issues)
+            existing_meta = existing_issue
+            if existing_issue is not None and fp in state["fingerprints"]:
+                existing_meta = {**state["fingerprints"][fp], **existing_issue}
+
+            action = decide_issue_action(
+                proposal,
+                fp,
+                existing_meta,
+                open_audit_count,
+                {
+                    "max_issues_per_sweep": getattr(args, "max_issues_per_sweep", 3),
+                    "max_open_issues": getattr(args, "max_open_issues", 10),
+                    "created_this_sweep": created_this_sweep,
+                    "now_utc": now_utc,
+                    "qualifying_session_started_isos": started_isos,
+                },
+            )
+            if action in ("suppress", "skip_open_cap", "skip_sweep_cap"):
+                record["status"] = "published"
+                record["action"] = action
+                save_json_atomic(ob_path, record)
+                continue
+
+            prev_num = int(existing_issue["number"]) if existing_issue and "number" in existing_issue else None
+            body = render_issue_body(proposal, fp, prev_issue_number=prev_num if action == "create" else None)
+            title = f"[learn-brain-sweep] {proposal['topic_slug']}"
+            if action == "create":
+                res = subprocess.run(
+                    [gh_bin, "issue", "create", "--repo", issue_repo, "--title", title, "--label", label, "--body-file", "-"],
+                    input=body,
+                    capture_output=True,
+                    text=True,
+                    shell=False,
+                    timeout=GH_TIMEOUT_S,
+                    check=False,
+                )
+            else:
+                res = subprocess.run(
+                    [gh_bin, "issue", "comment", str(prev_num), "--repo", issue_repo, "--body-file", "-"],
+                    input=body,
+                    capture_output=True,
+                    text=True,
+                    shell=False,
+                    timeout=GH_TIMEOUT_S,
+                    check=False,
+                )
+            if res.returncode != 0:
+                had_failure = True
+                break
+
+            record["status"] = "published"
+            record["action"] = action
+            record["updated_at_iso"] = _format_iso_utc(now_utc)
+            save_json_atomic(ob_path, record)
+            if action == "create":
+                created_this_sweep += 1
+                open_audit_count += 1
+            state["fingerprints"][fp] = {
+                "issue_number": prev_num,
+                "state": "open",
+                "state_reason": None,
+                "closed_at_iso": None,
+                "last_comment_at_iso": _format_iso_utc(now_utc),
+                "last_session_count": int(proposal.get("distinct_root_sessions", 0)),
+            }
+
+        if not had_failure and not rejected_categories:
+            for key, cur in pending_cursors.items():
+                state["sessions"][key] = cur
+            if pending_cursors_path.exists() and not pending_cursors_path.is_symlink():
+                pending_cursors_path.unlink(missing_ok=True)
+        save_state_atomic(state_dir, state)
+        return 1 if had_failure else 0
+    finally:
+        os.close(lock_fd)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser with `scan` and `publish` subcommands."""
+    parser = argparse.ArgumentParser(description="Cross-surface transcript sweep and publisher for learn-brain-sweep.")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    scan_p = subparsers.add_parser("scan", help="Run read-only Stage 1 transcript scan.")
+    scan_p.add_argument("--brain-dir", type=Path, action="append", help="Explicit absolute brain directory (repeatable).")
+    scan_p.add_argument("--state-dir", type=Path, help="Override state directory path.")
+    scan_p.add_argument("--days", type=int, default=30, help="Rolling window in days (default: 30).")
+    scan_p.add_argument("--min-age-minutes", type=int, default=15, help="Skip active sessions modified within N minutes.")
+    scan_p.add_argument("--max-flagged-sessions", type=int, default=10, help="Max flagged sessions passed to Stage 2.")
+
+    pub_p = subparsers.add_parser("publish", help="Validate, sanitize, and publish staged proposals.")
+    pub_p.add_argument("--proposals-file", type=Path, required=True, help="Path to staged-proposals.json.")
+    pub_p.add_argument("--state-dir", type=Path, help="Override state directory path.")
+    pub_p.add_argument("--publish-mode", choices=("local", "github-issue"), default="local", help="Publishing target.")
+    pub_p.add_argument("--issue-repo", type=str, help="Target <owner>/<repo> for github-issue mode.")
+    pub_p.add_argument("--allow-public-repo", action="store_true", help="Allow publishing to a public repository.")
+    pub_p.add_argument("--confirm-empty-blocklist", action="store_true", help="Confirm public publish with empty .local/privacy-blocklist.txt.")
+    pub_p.add_argument("--label", type=str, default="enhancement", help="Existing label for created Issues.")
+    pub_p.add_argument("--max-issues-per-sweep", type=int, default=3, help="Max new Issues created per sweep.")
+    pub_p.add_argument("--max-open-issues", type=int, default=10, help="Pause new Issues when >= N audit Issues are open.")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "scan":
+        return run_scan(args)
+    if args.command == "publish":
+        return run_publish(args)
+    parser.error(f"Unknown command: {args.command}")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
