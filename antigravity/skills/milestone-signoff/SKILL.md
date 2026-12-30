@@ -39,7 +39,7 @@ Record the exact pinned commit SHA (and working-tree diff status), verification 
 - **For an Implementation Handoff**:
   - Finish with **`Ready for independent review`** (explicitly distinguished from release signoff).
   - State the pinned SHA/diff, requirements tested, independent observations, and anything unverified.
-  - End with a **copy-ready prompt** for the next independent reviewer matching the active harness mode surfaced by `SessionStart` (`AGY-only`: fresh-session AGY critic / `code-auditor` / specialist subagents; `AGY+Codex`: Codex `reviewer` using `$spec-plan-critic` / `$diff-review`; `AGY+Claude`: Claude `code-reviewer` / peer review) containing the exact candidate SHA/diff, spec sections, fixtures run, and specific boundary checks to verify.
+  - Match the review handoff to the active harness mode surfaced by `SessionStart`: in `AGY-only`, invoke `code-auditor` / specialist subagents directly via `invoke_subagent` and emit a copy-ready fresh-session prompt only when the user explicitly asks for a new-session handoff; in cross-harness modes (`AGY+Codex`: Codex `reviewer` using `$spec-plan-critic` / `$diff-review`; `AGY+Claude`: Claude `code-reviewer` / peer review), end with a **copy-ready prompt** containing the exact candidate SHA/diff, spec sections, fixtures run, and specific boundary checks to verify.
 - **For a Signoff Review**:
   - Finish with **`PASS`** or **`BLOCKED`**.
   - If **`BLOCKED`**, cite exact `file:line` findings and end with a **copy-ready continuation prompt** for the implementing agent to fix and re-verify.
