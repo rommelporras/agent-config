@@ -3331,7 +3331,7 @@ sys.exit(2)
             self.assertEqual(pub_args.repo_root, fake_repo)
 
     def test_audit_scan_oserror_quarantine_persist_label_limit_and_comment_state(self) -> None:
-        import contextlib, io
+        import contextlib, io, subprocess
         from unittest import mock
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -3380,6 +3380,43 @@ sys.exit(2)
                     rc_q = self.scanner.run_publish(self._pub_ns(staged_bad, st_q, root / "r", root / "h"))
                 self.assertEqual(rc_q, 1)
                 self.assertEqual(self.scanner.load_state(st_q)["sessions"][sess_key]["quarantine_count"], 1)
+
+                # 2b. TimeoutExpired on gh repo view and JSON null on gh label list must also persist quarantine.
+                st_to = root / "st_to"
+                real_subproc_run = subprocess.run
+
+                def _timeout_gh(cmd: Any, *a: Any, **kw: Any) -> Any:
+                    if isinstance(cmd, list) and cmd and "gh" in Path(str(cmd[0])).name and cmd[1:3] == ["repo", "view"]:
+                        raise subprocess.TimeoutExpired(cmd=cmd, timeout=10)
+                    return real_subproc_run(cmd, *a, **kw)
+
+                with (
+                    mock.patch.object(self.scanner.subprocess, "run", side_effect=_timeout_gh),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        self.scanner.run_publish(self._pub_ns(staged_bad, st_to, root / "r", root / "h"))
+                self.assertEqual(self.scanner.load_state(st_to)["sessions"][sess_key]["quarantine_count"], 1)
+
+                st_null = root / "st_null"
+
+                def _null_label_gh(cmd: Any, *a: Any, **kw: Any) -> Any:
+                    if isinstance(cmd, list) and cmd and "gh" in Path(str(cmd[0])).name:
+                        if cmd[1:3] == ["repo", "view"]:
+                            return subprocess.CompletedProcess(
+                                cmd, 0, json.dumps({"isPrivate": True, "owner": {"login": "octo"}}), ""
+                            )
+                        if cmd[1:3] == ["label", "list"]:
+                            return subprocess.CompletedProcess(cmd, 0, "null", "")
+                    return real_subproc_run(cmd, *a, **kw)
+
+                with (
+                    mock.patch.object(self.scanner.subprocess, "run", side_effect=_null_label_gh),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    rc_null = self.scanner.run_publish(self._pub_ns(staged_bad, st_null, root / "r", root / "h"))
+                self.assertEqual(rc_null, 1)
+                self.assertEqual(self.scanner.load_state(st_null)["sessions"][sess_key]["quarantine_count"], 1)
 
                 # 3. gh label list passes --limit 1000, and comment updates in-memory owner_issues.
                 st_c = root / "st_c"

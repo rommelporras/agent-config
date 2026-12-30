@@ -915,7 +915,8 @@ def _merge_cursor_preserving_quarantine(
 def run_scan(args: argparse.Namespace) -> int:
     """Execute deterministic read-only Stage 1 transcript scan (never opens transcript_full.jsonl)."""
     home = Path(getattr(args, "home", None) or Path.home())
-    repo_root = Path(getattr(args, "repo_root", None) or _default_repo_root()).resolve()
+    raw_repo_root = getattr(args, "repo_root", None)
+    repo_root = Path(raw_repo_root if (raw_repo_root is not None and str(raw_repo_root).strip()) else _default_repo_root()).resolve()
     now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.timezone.utc)
     if getattr(args, "state_dir", None):
         state_dir = Path(args.state_dir)
@@ -1874,7 +1875,8 @@ def _parse_created_issue_number(stdout: str) -> int | None:
 def run_publish(args: argparse.Namespace) -> int:
     """Validate, sanitize, and atomically publish proposals (local 0600 default or gated GitHub Issues)."""
     home = Path(getattr(args, "home", None) or Path.home())
-    repo_root = Path(getattr(args, "repo_root", None) or _default_repo_root()).resolve()
+    raw_repo_root = getattr(args, "repo_root", None)
+    repo_root = Path(raw_repo_root if (raw_repo_root is not None and str(raw_repo_root).strip()) else _default_repo_root()).resolve()
     now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.timezone.utc)
     if getattr(args, "state_dir", None):
         state_dir = Path(args.state_dir)
@@ -2020,61 +2022,65 @@ def run_publish(args: argparse.Namespace) -> int:
             sys.stderr.write("gh CLI not found on PATH.\n")
             return 1
 
-        repo_res = subprocess.run(
-            [gh_bin, "repo", "view", issue_repo, "--json", "isPrivate,owner"],
-            capture_output=True,
-            text=True,
-            shell=False,
-            timeout=GH_TIMEOUT_S,
-            check=False,
-        )
-        if repo_res.returncode != 0:
-            _persist_quarantine_if_needed()
-            sys.stderr.write(f"Failed to inspect repository visibility (exit {repo_res.returncode}).\n")
-            return 1
         try:
-            repo_info = json.loads(repo_res.stdout)
-        except json.JSONDecodeError:
-            _persist_quarantine_if_needed()
-            sys.stderr.write("Invalid JSON returned from gh repo view.\n")
-            return 1
-        is_private = isinstance(repo_info, dict) and repo_info.get("isPrivate") is True
-        if not is_private:
-            approved_public = bool(getattr(args, "allow_public_repo", False)) and (
-                has_nonempty_blocklist or bool(getattr(args, "confirm_empty_blocklist", False))
+            repo_res = subprocess.run(
+                [gh_bin, "repo", "view", issue_repo, "--json", "isPrivate,owner"],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=GH_TIMEOUT_S,
+                check=False,
             )
-            if not approved_public:
-                if accepted:
-                    _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
-                sys.stdout.write("held back: public_repo_requires_opt_in\n")
-                save_state_atomic(state_dir, state)
-                return 0
+            if repo_res.returncode != 0:
+                _persist_quarantine_if_needed()
+                sys.stderr.write(f"Failed to inspect repository visibility (exit {repo_res.returncode}).\n")
+                return 1
+            try:
+                repo_info = json.loads(repo_res.stdout)
+            except json.JSONDecodeError:
+                _persist_quarantine_if_needed()
+                sys.stderr.write("Invalid JSON returned from gh repo view.\n")
+                return 1
+            is_private = isinstance(repo_info, dict) and repo_info.get("isPrivate") is True
+            if not is_private:
+                approved_public = bool(getattr(args, "allow_public_repo", False)) and (
+                    has_nonempty_blocklist or bool(getattr(args, "confirm_empty_blocklist", False))
+                )
+                if not approved_public:
+                    if accepted:
+                        _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
+                    sys.stdout.write("held back: public_repo_requires_opt_in\n")
+                    save_state_atomic(state_dir, state)
+                    return 0
 
-        label_res = subprocess.run(
-            [gh_bin, "label", "list", "--repo", issue_repo, "--limit", "1000", "--json", "name"],
-            capture_output=True,
-            text=True,
-            shell=False,
-            timeout=GH_TIMEOUT_S,
-            check=False,
-        )
-        if label_res.returncode != 0:
-            _persist_quarantine_if_needed()
-            sys.stderr.write(f"Failed to list labels (exit {label_res.returncode}).\n")
-            return 1
-        try:
-            label_rows = json.loads(label_res.stdout)
-        except json.JSONDecodeError:
-            _persist_quarantine_if_needed()
-            sys.stderr.write("Invalid JSON returned from gh label list.\n")
-            return 1
-        existing_labels = {entry.get("name") for entry in label_rows if isinstance(entry, dict)}
-        if label not in existing_labels:
-            _persist_quarantine_if_needed()
-            sys.stderr.write(f"Required label {label!r} not found in {issue_repo}; refusing to create labels.\n")
-            return 1
+            label_res = subprocess.run(
+                [gh_bin, "label", "list", "--repo", issue_repo, "--limit", "1000", "--json", "name"],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=GH_TIMEOUT_S,
+                check=False,
+            )
+            if label_res.returncode != 0:
+                _persist_quarantine_if_needed()
+                sys.stderr.write(f"Failed to list labels (exit {label_res.returncode}).\n")
+                return 1
+            try:
+                label_rows = json.loads(label_res.stdout)
+            except json.JSONDecodeError:
+                _persist_quarantine_if_needed()
+                sys.stderr.write("Invalid JSON returned from gh label list.\n")
+                return 1
+            if not isinstance(label_rows, list):
+                _persist_quarantine_if_needed()
+                sys.stderr.write("Invalid JSON array returned from gh label list.\n")
+                return 1
+            existing_labels = {entry.get("name") for entry in label_rows if isinstance(entry, dict)}
+            if label not in existing_labels:
+                _persist_quarantine_if_needed()
+                sys.stderr.write(f"Required label {label!r} not found in {issue_repo}; refusing to create labels.\n")
+                return 1
 
-        try:
             owner_login, owner_issues = fetch_owner_issues(gh_bin, issue_repo)
         except Exception:
             _persist_quarantine_if_needed()
