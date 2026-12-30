@@ -92,7 +92,7 @@ python3 -m unittest discover -s tests -v
 
 `./antigravity/tests/run_tests.sh` also enforces dual deployed always-on rule budgets (`< 3,300` est. tokens global / `< 4,000` est. tokens combined, including the `128`-byte generated header from `setup.sh`), validates frontmatter across root `.agents/skills/`, and checks links, fences, and privacy across root `.agents/skills/` and `docs/`.
 
-Note: AI agents running inside this repo must follow the `agy` CLI restriction in [shared/AGENTS.md](shared/AGENTS.md#5-security-privacy-cloud--git-operating-instructions). `antigravity/setup.sh --validate` checks `agy` by path only, and live `agy` tests are opt-in via `RUN_LIVE_AGY_TESTS=1`.
+Note: Per [shared/AGENTS.md](shared/AGENTS.md#5-security-privacy-cloud--git-operating-instructions), `agy` prompt and interactive sessions (`agy -p`, `agy --print`, `agy --agent`, bare `agy`) remain restricted, while offline validation subcommands (`agy plugin validate`, `agy agents`, `agy --version`, and `RUN_LIVE_AGY_TESTS=1 ./antigravity/tests/run_tests.sh`) are allowed. `antigravity/setup.sh --validate` checks `agy` by path only.
 
 ## Docs
 

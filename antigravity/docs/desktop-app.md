@@ -16,7 +16,7 @@ Antigravity 2.0 and `agy` CLI share `~/.gemini/config/` and conversation transcr
 | **Transcripts (`retro` / `analyze_usage.py`)** | `~/.gemini/antigravity/brain/` (pass `--brain-dir ~/.gemini/antigravity/brain`) | `~/.gemini/antigravity-cli/brain/` (default `--brain-dir`) |
 | **Runtime `settings.json` (`permissions`, `model`, `trustedWorkspaces`)** | GUI Settings (**This Computer** tab for WSL) | `~/.gemini/antigravity-cli/settings.json` |
 | **Custom ANSI `statusline/statusline.sh`** | Not supported | Supported |
-| **Headless `-p`, `agy plugin validate --strict`, `agy agents`** | Not supported (`./tests/run_tests.sh` runs with `agy` checks skipped) | Supported |
+| **Headless `-p`, `agy plugin validate --strict`, `agy agents`** | Offline `agy plugin validate --strict` and `agy agents` allowed when `agy` is installed on WSL; headless `-p` stays blocked by policy | `agy plugin validate --strict` and `agy agents` allowed; headless `-p` blocked by policy |
 
 > **WSL Scope Note**: When opening a WSL Ubuntu workspace in Antigravity 2.0, permission rules are evaluated from the **`This Computer`** tab (not `Remote`). Windows Desktop and WSL CLI maintain separate `$HOME` directories and separate `brain/` roots; verify `~/.gemini/config/` discovery on both surfaces before assuming they share transcripts.
 >
@@ -39,7 +39,7 @@ Because Antigravity 2.0 Desktop stores GUI permissions separately from `~/.gemin
 
 Use [Antigravity Desktop Permissions (Copy-Paste & Sync Tracker)](desktop-permissions.md) as the single source of truth for:
 - Tracking pending manual GUI updates against [settings.json](../settings/settings.json)
-- Copy-pasting the 6 **`Deny`** and 3 **`Ask`** Terminal command `regex:...` rules on the **`This Computer`** tab
+- Copy-pasting the 7 **`Deny`** and 3 **`Ask`** Terminal command `regex:...` rules on the **`This Computer`** tab
 - Configuring absolute-path **File Permissions** (avoiding the `~` / glob sandbox error)
 - Running the Desktop verification checklist
 

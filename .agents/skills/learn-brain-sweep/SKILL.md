@@ -82,7 +82,7 @@ python3 .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py publish 
 - **Never** open or read `transcript_full.jsonl`.
 - **Never** invoke raw `gh issue create`, `gh issue comment`, or `gh label create` from the LLM session.
 - **Never** auto-edit tracked rules, skills, agents, hooks, or `settings.json` during a sweep.
-- **Never** invoke `agy` from scripts, tests, or subagents.
+- **Never** invoke `agy` from `learn-brain-sweep` scripts, tests, or subagents (even though offline `agy` validation is allowed repo-wide).
 - **Never** commit `sidecar.json`, `.local/privacy-blocklist.txt`, or anything from `<state-dir>/`.
 
 ## Local Desktop `/automation` Template (Never Committed)
