@@ -32,7 +32,18 @@ MAX_OVERRIDE_DAYS = 90
 
 OVERRIDE_COMMENT_RE = re.compile(r"<!--\s*rule-budget-override:\s*(.*?)\s*-->", re.DOTALL)
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-PR_REF_RE = re.compile(r"^(?:PR\s+)?#\d+$")
+PR_REF_RE = re.compile(r"^(?:PR )?#[1-9]\d*$")
+ALLOWED_OVERRIDE_KEYS = frozenset(
+    {
+        "approved_global_cap",
+        "approved_combined_cap",
+        "ablation_audit_ref",
+        "rejected_alternatives",
+        "approved_by_human_pr",
+        "approved_on",
+        "expires_on",
+    }
+)
 REQUIRED_REJECTED_ALTERNATIVES = ("mechanical_check", "on_demand_skill", "model_decision_rule")
 PLACEHOLDER_VALUES = {"tbd", "todo", "n/a", "na", "none", "placeholder"}
 
@@ -260,6 +271,10 @@ def validate_rule_budget_override(
     if not isinstance(payload, dict):
         raise AssertionError("rule-budget-override payload must be a JSON object")
 
+    unknown_keys = sorted(set(payload.keys()) - ALLOWED_OVERRIDE_KEYS)
+    if unknown_keys:
+        raise AssertionError(f"Unknown keys in rule-budget-override payload: {unknown_keys}")
+
     approved_global = payload.get("approved_global_cap")
     approved_combined = payload.get("approved_combined_cap")
     if isinstance(approved_global, bool) or not isinstance(approved_global, int) or approved_global != global_cap:
@@ -281,7 +296,14 @@ def validate_rule_budget_override(
             raise AssertionError(f"Missing rejected_alternatives.{alt_key}")
         stripped = alt_val.strip()
         compact = "".join(stripped.split())
-        if stripped.lower() in PLACEHOLDER_VALUES or len(compact) < 20 or len(set(compact.lower())) < 3:
+        words = set(re.findall(r"[a-z0-9/]+", stripped.lower()))
+        if (
+            stripped.lower() in PLACEHOLDER_VALUES
+            or not words
+            or words.issubset(PLACEHOLDER_VALUES)
+            or len(compact) < 20
+            or len(set(compact.lower())) < 3
+        ):
             raise AssertionError(
                 f"rejected_alternatives.{alt_key} must be a substantive non-placeholder explanation (>= 20 chars)"
             )
@@ -1377,6 +1399,34 @@ class TestRuleBudgetOverrideContract(unittest.TestCase):
             (
                 "invalid_calendar_date",
                 make_doc(lambda d: d.update(approved_on="2026-02-30")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "repeated_placeholder_word",
+                make_doc(lambda d: d["rejected_alternatives"].update(mechanical_check="placeholder placeholder placeholder")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "multiline_pr_ref",
+                make_doc(lambda d: d.update(ablation_audit_ref="PR\n#42")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "zero_pr_ref",
+                make_doc(lambda d: d.update(approved_by_human_pr="#0")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "unknown_override_key",
+                make_doc(lambda d: d.update(foo="bar")),
                 3400,
                 4150,
                 today,
