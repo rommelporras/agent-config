@@ -350,9 +350,16 @@ Findings recorded from independent read-only `code-auditor` and `state-transitio
 - `./setup.sh --check`
 - Live Desktop `/automation` `sidecar.json` sibling `brain/` mount check
 
+**Final merge-review hardening (PR #14 @ `d851911`):**
+- [x] Fail closed on `_load_json_nofollow()` errors across `_inspect_outbox()` / `_find_pending_outbox_count()`, `last-scan-cursors.json` loading, same-`fp` outbox pre-read, and outbox retry loop; open via `O_RDONLY | O_NOFOLLOW | O_NONBLOCK` + `os.fstat(fd)` `S_ISREG` check (clearing `O_NONBLOCK` before reading).
+- [x] Fix `TARGET_LINE_RE` to match real `render_issue_body()` lines with optional `(anchor: ...)` and enforce exact normalized target equality in `match_existing_issue()`.
+- [x] Deduplicate `session_keys` via `dict.fromkeys()` in `_quarantine_sessions()` and `contributing_sessions` in `run_publish()`.
+- [x] Tighten retried outbox proposal validation (`blind_verifier == "PASS"`, non-empty string fields, `distinct_root_sessions >= 1`, `surfaces_seen` non-empty `list[str]` subset of `ALLOWED_SURFACES`), union existing `last-scan-blocklist.json` terms when `pending_outbox > 0` (preserving corrupt blocklist on disk), avoid falling back to batch `contributing_sessions` when a retried record has `[]` or non-list, and guard `--max-flagged-sessions 0` from printing `"Clean sweep"` or unlinking ephemeral files.
+- [x] Use `os.scandir()` instead of `Path.glob()` in `_inspect_outbox()` and the retry loop so `OSError` fails closed; check `outbox_errors > 0` before `_persist_local_digest()` in `local` mode; persist quarantine strikes on `ephemeral_cursors_error`; use `fcntl.F_GETFL` when clearing `O_NONBLOCK`; deduplicate `outbox_state_error` output per path in `github-issue` mode.
+
 **Verification & Closure:**
 - [x] Add failing regression tests first (RED) in `tests/test_brain_audit.py` and `antigravity/tests/test_suite.py`, then implement fixes (GREEN).
-- [x] Pass `bash -n`, `shellcheck -S warning`, `./antigravity/setup.sh --validate`, `python3 -m unittest discover -s tests -v` (106 OK), and `./antigravity/tests/run_tests.sh` (25 OK, 2 skipped) with `agy` excluded from `PATH`.
-- [x] Pass independent read-only post-fix re-audits (`code-auditor`: `PASS_WITH_WARNINGS`, `state-transition-reviewer`: `APPROVE`).
+- [x] Pass `bash -n`, `shellcheck -S warning`, `./antigravity/setup.sh --validate`, `python3 -m unittest discover -s tests -v` (110 OK), and `./antigravity/tests/run_tests.sh` (25 OK, 2 skipped) with `agy` excluded from `PATH`.
+- [x] Pass independent read-only post-fix re-audits (`code-auditor` and `state-transition-reviewer`).
 
-Status: Closed on `feature/learn-brain-audit` (ready to commit and push to update PR #14; leave open for maintainer merge).
+Status: Closed on `feature/learn-brain-audit` (PR #14 open for maintainer merge).

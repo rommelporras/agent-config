@@ -152,21 +152,28 @@ def acquire_sweep_lock(state_dir: Path) -> int:
 
 
 def _load_json_nofollow(path: Path) -> tuple[bool, Any]:
-    """Read a JSON file without following symlinks; return (False, None) only when absent."""
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return False, None
-    if stat.S_ISLNK(st.st_mode):
+    """Read a regular JSON file without following symlinks; return (False, None) only when absent."""
+    no_follow = getattr(os, "O_NOFOLLOW", 0)
+    if not no_follow and path.is_symlink():
         raise ValueError(f"State file must not be a symlink: {path}")
-    if not stat.S_ISREG(st.st_mode):
-        raise ValueError(f"State path is not a regular file: {path}")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | no_follow | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(path, flags)
+    except FileNotFoundError:
+        return False, None
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise ValueError(f"State file must not be a symlink: {path}") from exc
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"State path is not a regular file: {path}")
+        if hasattr(fcntl, "F_GETFL") and hasattr(fcntl, "F_SETFL"):
+            cur_flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+            fcntl.fcntl(fd, fcntl.F_SETFL, cur_flags & ~getattr(os, "O_NONBLOCK", 0))
+    except BaseException:
+        os.close(fd)
         raise
     with os.fdopen(fd, "r", encoding="utf-8") as handle:
         return True, json.load(handle)
@@ -824,20 +831,45 @@ def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[st
     }
 
 
-def _find_pending_outbox_count(state_dir: Path) -> int:
-    """Count outbox JSON files awaiting retry publish."""
+def _inspect_outbox(state_dir: Path) -> tuple[int, int]:
+    """Return (pending_count, error_count) for outbox/*.json; reject symlinked/non-dir outbox."""
     outbox_dir = state_dir / "outbox"
-    if not outbox_dir.is_dir() or outbox_dir.is_symlink():
-        return 0
-    count = 0
-    for item in outbox_dir.glob("*.json"):
+    try:
+        st = os.lstat(outbox_dir)
+    except FileNotFoundError:
+        return 0, 0
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise ValueError(f"Outbox path is not a regular directory: {outbox_dir}")
+    pending_count = 0
+    error_count = 0
+    try:
+        with os.scandir(outbox_dir) as it:
+            entries = sorted(
+                (Path(entry.path) for entry in it if entry.name.endswith(".json")),
+                key=lambda p: p.name,
+            )
+    except OSError:
+        return 0, 1
+    for item in entries:
         try:
             exists, data = _load_json_nofollow(item)
         except (OSError, ValueError, json.JSONDecodeError):
+            error_count += 1
             continue
-        if exists and isinstance(data, dict) and data.get("status") == "pending_publish":
-            count += 1
-    return count
+        if not exists:
+            continue
+        if not isinstance(data, dict):
+            error_count += 1
+            continue
+        if data.get("status") == "pending_publish":
+            pending_count += 1
+    return pending_count, error_count
+
+
+def _find_pending_outbox_count(state_dir: Path) -> int:
+    """Count pending or unreadable outbox JSON files so clean sweeps/unlinks fail closed."""
+    pending_count, error_count = _inspect_outbox(state_dir)
+    return pending_count + error_count
 
 
 def _read_all_records(path: Path) -> list[dict[str, Any]]:
@@ -1037,6 +1069,7 @@ def run_scan(args: argparse.Namespace) -> int:
             elif has_recurring:
                 flagged_sessions.append(item)
 
+        had_qualifying_sessions = bool(flagged_sessions)
         max_flagged = max(0, int(args.max_flagged_sessions))
         flagged_sessions = flagged_sessions[:max_flagged]
         flagged_keys = {item["session_key"] for item in flagged_sessions}
@@ -1046,7 +1079,7 @@ def run_scan(args: argparse.Namespace) -> int:
         pending_outbox = _find_pending_outbox_count(state_dir)
 
         if (
-            not flagged_sessions
+            not had_qualifying_sessions
             and not discovery["sandbox_suspected"]
             and not discovery["unreadable_surfaces"]
             and unreadable_sessions == 0
@@ -1072,10 +1105,18 @@ def run_scan(args: argparse.Namespace) -> int:
             save_json_atomic(state_dir / "last-scan-cursors.json", ephemeral_cursors)
 
         # Save ephemeral derived workspace slugs (0600, NOT in state.json) for publish-time blocking.
-        derived_slugs = sorted(build_auto_blocklist(scanned_workspaces, home, repo_root))
-        if derived_slugs:
-            save_json_atomic(state_dir / "last-scan-blocklist.json", {"terms": derived_slugs})
-        elif pending_outbox == 0:
+        slug_set = set(build_auto_blocklist(scanned_workspaces, home, repo_root))
+        preserve_corrupt_blocklist = False
+        if pending_outbox > 0:
+            try:
+                slug_set.update(_load_ephemeral_blocklist_terms(state_dir))
+            except (OSError, ValueError, json.JSONDecodeError):
+                preserve_corrupt_blocklist = True
+        if preserve_corrupt_blocklist:
+            pass
+        elif slug_set:
+            save_json_atomic(state_dir / "last-scan-blocklist.json", {"terms": sorted(slug_set)})
+        elif pending_outbox == 0 and not had_qualifying_sessions:
             _unlink_if_regular(state_dir / "last-scan-blocklist.json")
 
         output = {
@@ -1482,7 +1523,10 @@ def sanitize_proposal(
 
 FINGERPRINT_COMMENT_RE = re.compile(r"<!--\s*learn-brain-sweep:fp=(v1:[0-9a-f]{16})\s*-->")
 FINGERPRINT_VISIBLE_RE = re.compile(r"Fingerprint:\s*`fp:(v1:[0-9a-f]{16})`")
-TARGET_LINE_RE = re.compile(r"^Target:\s*`?([^`\n]+)`?\s*$", re.MULTILINE)
+TARGET_LINE_RE = re.compile(
+    r"^Target:\s*(?:`([^`\n]+)`|([^\s`\n(]+))(?:\s+\([^)\n]*\))?\s*$",
+    re.MULTILINE,
+)
 TOPIC_LINE_RE = re.compile(r"^Topic:\s*`?([^`\n]+)`?\s*$", re.MULTILINE)
 GH_TIMEOUT_S = 30
 MAX_OPEN_COMMENTS = 3
@@ -1617,11 +1661,9 @@ def match_existing_issue(
             t_match = TARGET_LINE_RE.search(body)
             k_match = TOPIC_LINE_RE.search(body)
             if t_match and k_match:
-                target_field = t_match.group(1).strip().lower()
+                target_field = (t_match.group(1) or t_match.group(2) or "").strip().lower()
                 topic_field = k_match.group(1).strip().lower()
-                is_match = (
-                    target_field == want_target or target_field.startswith(want_target + " ")
-                ) and topic_field == want_topic
+                is_match = target_field == want_target and topic_field == want_topic
         if is_match and id(item) not in seen_ids:
             seen_ids.add(id(item))
             matches.append(item)
@@ -1742,7 +1784,7 @@ def _quarantine_sessions(state: dict[str, Any], session_keys: list[str], now_utc
     """Increment quarantine_count for sessions; transition to skipped_unsanitizable on 2nd strike."""
     sessions = state.setdefault("sessions", {})
     now_iso = _format_iso_utc(now_utc)
-    for key in session_keys:
+    for key in dict.fromkeys(session_keys):
         entry = sessions.get(key)
         if not isinstance(entry, dict):
             entry = {
@@ -1849,7 +1891,7 @@ def run_publish(args: argparse.Namespace) -> int:
 
         raw_contributing = raw_payload.get("contributing_sessions")
         contributing_sessions: list[str] = (
-            [s for s in raw_contributing if isinstance(s, str) and ":" in s]
+            list(dict.fromkeys(s for s in raw_contributing if isinstance(s, str) and ":" in s))
             if isinstance(raw_contributing, list)
             else []
         )
@@ -1901,20 +1943,40 @@ def run_publish(args: argparse.Namespace) -> int:
             for cat in rejected_categories:
                 sys.stdout.write(f"held back: {cat}\n")
 
-        # Load pending cursors from last scan (never persisted until publish succeeds).
+        # Load pending cursors from last scan (fail closed if corrupt, non-dict, or symlinked).
         pending_cursors_path = state_dir / "last-scan-cursors.json"
         pending_cursors: dict[str, dict[str, Any]] = {}
         try:
             cur_exists, loaded = _load_json_nofollow(pending_cursors_path)
-            if cur_exists and isinstance(loaded, dict):
-                pending_cursors = loaded
         except (OSError, ValueError, json.JSONDecodeError):
-            pending_cursors = {}
+            if rejected_categories:
+                save_state_atomic(state_dir, state)
+            sys.stdout.write("held back: ephemeral_cursors_error\n")
+            return 1
+        if cur_exists:
+            if not isinstance(loaded, dict) or not all(
+                isinstance(k, str) and isinstance(v, dict) for k, v in loaded.items()
+            ):
+                if rejected_categories:
+                    save_state_atomic(state_dir, state)
+                sys.stdout.write("held back: ephemeral_cursors_error\n")
+                return 1
+            pending_cursors = loaded
 
         if args.publish_mode == "local":
+            try:
+                pending_count, outbox_errors = _inspect_outbox(state_dir)
+            except (OSError, ValueError):
+                sys.stdout.write("held back: outbox_state_error\n")
+                save_state_atomic(state_dir, state)
+                return 1
+            if outbox_errors > 0:
+                sys.stdout.write("held back: outbox_state_error\n")
+                save_state_atomic(state_dir, state)
+                return 1
             if accepted:
                 _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
-            if not rejected_categories and _find_pending_outbox_count(state_dir) == 0:
+            if not rejected_categories and pending_count == 0:
                 for key, cur in pending_cursors.items():
                     if isinstance(cur, dict):
                         state["sessions"][key] = _merge_cursor_preserving_quarantine(state["sessions"].get(key), cur)
@@ -2016,6 +2078,8 @@ def run_publish(args: argparse.Namespace) -> int:
         open_state_dir(outbox_dir)
         pending_items: list[tuple[Path, dict[str, Any]]] = []
         seen_fps: set[str] = set()
+        had_outbox_error = False
+        reported_outbox_error_paths: set[Path] = set()
         repo_scope = f"repo:{issue_repo.lower()}"
         required_retry_fields = (
             "target_path",
@@ -2037,21 +2101,31 @@ def run_publish(args: argparse.Namespace) -> int:
             prior_started_isos: Any = None
             try:
                 prev_exists, prev = _load_json_nofollow(ob_path)
-                if prev_exists and isinstance(prev, dict):
-                    # Skip only retries of the same sweep_id; new sweeps must still evaluate recurrence.
-                    if (
-                        prev.get("status") == "published"
-                        and prev.get("sweep_id") == sweep_id
-                        and str(prev.get("issue_repo") or "").lower() == issue_repo_lower
-                    ):
-                        continue
-                    if (
-                        prev.get("status") == "pending_publish"
-                        and str(prev.get("issue_repo") or "").lower() == issue_repo_lower
-                    ):
-                        prior_started_isos = prev.get("started_isos")
             except (OSError, ValueError, json.JSONDecodeError):
-                pass
+                if ob_path not in reported_outbox_error_paths:
+                    sys.stdout.write("held back: outbox_state_error\n")
+                    reported_outbox_error_paths.add(ob_path)
+                had_outbox_error = True
+                continue
+            if prev_exists and not isinstance(prev, dict):
+                if ob_path not in reported_outbox_error_paths:
+                    sys.stdout.write("held back: outbox_state_error\n")
+                    reported_outbox_error_paths.add(ob_path)
+                had_outbox_error = True
+                continue
+            if prev_exists:
+                # Skip only retries of the same sweep_id; new sweeps must still evaluate recurrence.
+                if (
+                    prev.get("status") == "published"
+                    and prev.get("sweep_id") == sweep_id
+                    and str(prev.get("issue_repo") or "").lower() == issue_repo_lower
+                ):
+                    continue
+                if (
+                    prev.get("status") == "pending_publish"
+                    and str(prev.get("issue_repo") or "").lower() == issue_repo_lower
+                ):
+                    prior_started_isos = prev.get("started_isos")
             record = {
                 "fingerprint": fp,
                 "sweep_id": sweep_id,
@@ -2067,26 +2141,51 @@ def run_publish(args: argparse.Namespace) -> int:
             pending_items.append((ob_path, record))
 
         # Retry only previously queued pending_publish items scoped to this exact issue_repo.
-        for ob_path in sorted(outbox_dir.glob("*.json")):
+        try:
+            with os.scandir(outbox_dir) as it:
+                retry_paths = sorted(
+                    (Path(entry.path) for entry in it if entry.name.endswith(".json")),
+                    key=lambda p: p.name,
+                )
+        except OSError:
+            sys.stdout.write("held back: outbox_state_error\n")
+            had_outbox_error = True
+            retry_paths = []
+        for ob_path in retry_paths:
             try:
                 prev_exists, prev = _load_json_nofollow(ob_path)
             except (OSError, ValueError, json.JSONDecodeError):
+                if ob_path not in reported_outbox_error_paths:
+                    sys.stdout.write("held back: outbox_state_error\n")
+                    reported_outbox_error_paths.add(ob_path)
+                had_outbox_error = True
+                continue
+            if prev_exists and not isinstance(prev, dict):
+                if ob_path not in reported_outbox_error_paths:
+                    sys.stdout.write("held back: outbox_state_error\n")
+                    reported_outbox_error_paths.add(ob_path)
+                had_outbox_error = True
                 continue
             if (
                 prev_exists
-                and isinstance(prev, dict)
                 and prev.get("status") == "pending_publish"
                 and isinstance(prev.get("fingerprint"), str)
                 and str(prev.get("issue_repo") or "").lower() == issue_repo_lower
                 and prev.get("fingerprint") not in seen_fps
             ):
                 prev_prop = prev.get("proposal")
+                prev_surfaces = prev_prop.get("surfaces_seen") if isinstance(prev_prop, dict) else None
                 if (
                     not isinstance(prev_prop, dict)
-                    or not all(isinstance(prev_prop.get(k), str) for k in required_retry_fields)
+                    or prev_prop.get("blind_verifier") != "PASS"
+                    or not all(isinstance(prev_prop.get(k), str) and prev_prop.get(k).strip() for k in required_retry_fields)
                     or isinstance(prev_prop.get("distinct_root_sessions"), bool)
                     or not isinstance(prev_prop.get("distinct_root_sessions"), int)
-                    or not isinstance(prev_prop.get("surfaces_seen"), list)
+                    or prev_prop.get("distinct_root_sessions", 0) < 1
+                    or not isinstance(prev_surfaces, list)
+                    or not prev_surfaces
+                    or not all(isinstance(item, str) for item in prev_surfaces)
+                    or not set(prev_surfaces).issubset(ALLOWED_SURFACES)
                 ):
                     ok_retry, retry_cat = False, "schema_validation"
                 else:
@@ -2131,8 +2230,8 @@ def run_publish(args: argparse.Namespace) -> int:
             rec_sessions = record.get("contributing_sessions")
             allowed_keys = (
                 [s for s in rec_sessions if isinstance(s, str) and ":" in s]
-                if isinstance(rec_sessions, list) and rec_sessions
-                else contributing_sessions
+                if isinstance(rec_sessions, list)
+                else []
             )
             started_isos = _collect_started_isos(allowed_keys, extra=record.get("started_isos"))
 
@@ -2231,14 +2330,20 @@ def run_publish(args: argparse.Namespace) -> int:
                 "last_session_count": int(proposal.get("distinct_root_sessions", 0)),
             }
 
-        if not had_failure and not had_deferred and not rejected_categories and _find_pending_outbox_count(state_dir) == 0:
+        if (
+            not had_failure
+            and not had_outbox_error
+            and not had_deferred
+            and not rejected_categories
+            and _find_pending_outbox_count(state_dir) == 0
+        ):
             for key, cur in pending_cursors.items():
                 if isinstance(cur, dict):
                     state["sessions"][key] = _merge_cursor_preserving_quarantine(state["sessions"].get(key), cur)
             _unlink_if_regular(pending_cursors_path)
             _unlink_if_regular(state_dir / "last-scan-blocklist.json")
         save_state_atomic(state_dir, state)
-        return 1 if had_failure else 0
+        return 1 if (had_failure or had_outbox_error) else 0
     finally:
         os.close(lock_fd)
 

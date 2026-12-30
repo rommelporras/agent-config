@@ -2451,18 +2451,29 @@ sys.exit(2)
                     self.scanner.run_publish(self._pub_ns(staged, state_dir, root / "r", root / "h", publish_mode="local"))
                 self.assertTrue(bl_path.exists())
 
-                # 3. Non-dict JSON in outbox must not crash.
-                (state_dir / "outbox" / "corrupt-list.json").write_text("[]", encoding="utf-8")
+                # 3. Non-dict JSON in outbox must not crash valid sibling retry, and must fail closed.
+                corrupt_list = state_dir / "outbox" / "corrupt-list.json"
+                corrupt_list.write_text("[]", encoding="utf-8")
 
-                # 4. Retry octo/repo-a creates the queued issue.
+                # 4. Retry octo/repo-a creates the queued issue, while corrupt sibling fails closed.
                 cfg.write_text(json.dumps({"counter_file": str(root / "c3"), "issues": []}), encoding="utf-8")
                 log.write_text("", encoding="utf-8")
-                with contextlib.redirect_stdout(io.StringIO()):
+                out_retry = io.StringIO()
+                with contextlib.redirect_stdout(out_retry):
                     rc_retry = self.scanner.run_publish(self._pub_ns(staged_empty, state_dir, root / "r", root / "h", issue_repo="octo/repo-a"))
-                self.assertEqual(rc_retry, 0)
+                self.assertEqual(rc_retry, 1)
+                self.assertIn("held back: outbox_state_error", out_retry.getvalue())
+                self.assertTrue(bl_path.exists())
                 create_calls = [a for a in self._gh_calls(log) if a[:2] == ["issue", "create"]]
                 self.assertEqual(len(create_calls), 1)
                 self.assertIn("octo/repo-a", create_calls[0])
+
+                # Once corrupt outbox file is removed, subsequent retry succeeds cleanly.
+                corrupt_list.unlink()
+                log.write_text("", encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_clean = self.scanner.run_publish(self._pub_ns(staged_empty, state_dir, root / "r", root / "h", issue_repo="octo/repo-a"))
+                self.assertEqual(rc_clean, 0)
 
                 # 5. Duplicate fp entries in one batch create only 1 issue.
                 state_dup = root / "state_dup"
@@ -2842,6 +2853,434 @@ sys.exit(2)
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.scanner.run_publish(self._pub_ns(staged_zero, st_zero, root / "r", root / "h"))
                 self.assertFalse(any(a[:3] == ["issue", "comment", "0"] for a in self._gh_calls(log)))
+            finally:
+                os.environ["PATH"] = old_path
+
+    def test_final_review_target_line_re_matches_stripped_rendered_body(self) -> None:
+        proposal = self._valid_proposal("target-re-match")
+        fp = self.scanner.compute_fingerprint(
+            proposal["target_path"], proposal["target_anchor"], proposal["topic_slug"]
+        )
+        rendered = self.scanner.render_issue_body(proposal, fp)
+        stripped = "\n".join(
+            line
+            for line in rendered.splitlines()
+            if "Fingerprint:" not in line and "learn-brain-sweep:fp=" not in line
+        )
+        matched = self.scanner.match_existing_issue(
+            proposal, fp, [{"number": 42, "state": "open", "body": stripped}]
+        )
+        self.assertIsNotNone(matched)
+        assert matched is not None
+        self.assertEqual(matched["number"], 42)
+
+        no_backticks = (
+            f"Target: {proposal['target_path']} (anchor: {proposal['target_anchor']})\n"
+            f"Topic: {proposal['topic_slug']}\n"
+        )
+        matched_plain = self.scanner.match_existing_issue(
+            proposal, fp, [{"number": 43, "state": "open", "body": no_backticks}]
+        )
+        self.assertIsNotNone(matched_plain)
+        assert matched_plain is not None
+        self.assertEqual(matched_plain["number"], 43)
+
+        no_anchor = f"Target: `{proposal['target_path']}`\nTopic: `{proposal['topic_slug']}`\n"
+        matched_no_anchor = self.scanner.match_existing_issue(
+            proposal, fp, [{"number": 44, "state": "open", "body": no_anchor}]
+        )
+        self.assertIsNotNone(matched_no_anchor)
+        assert matched_no_anchor is not None
+        self.assertEqual(matched_no_anchor["number"], 44)
+
+        wrong_prefix = (
+            f"Target: `{proposal['target_path']}.bak` (anchor: `{proposal['target_anchor']}`)\n"
+            f"Topic: `{proposal['topic_slug']}`\n"
+        )
+        self.assertIsNone(
+            self.scanner.match_existing_issue(
+                proposal, fp, [{"number": 45, "state": "open", "body": wrong_prefix}]
+            )
+        )
+
+    def test_final_review_duplicate_contributing_sessions_quarantines_once(self) -> None:
+        import contextlib, io
+
+        sess_key = "desktop:" + "7" * 64
+        state: dict[str, Any] = {"sessions": {}}
+        self.scanner._quarantine_sessions(state, [sess_key, sess_key], self.now_utc)
+        self.assertEqual(state["sessions"][sess_key]["quarantine_count"], 1)
+        self.assertEqual(state["sessions"][sess_key]["status"], "swept")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_dir = root / "state"
+            staged = root / "staged.json"
+            self.scanner.open_state_dir(state_dir)
+            self.scanner.save_json_atomic(state_dir / "last-scan-blocklist.json", {"terms": ["secret-orchid-svc"]})
+            bad_prop = self._valid_proposal(
+                "dup-quarantine",
+                pattern_summary="Repeated secret-orchid-svc failures occurred during tests.",
+            )
+            self._write_staged(staged, [bad_prop], "20261230-123000-00000020", [sess_key, sess_key])
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = self.scanner.run_publish(
+                    self._pub_ns(staged, state_dir, root / "r", root / "h", publish_mode="local")
+                )
+            self.assertEqual(rc, 0)
+            entry = self.scanner.load_state(state_dir)["sessions"][sess_key]
+            self.assertEqual(entry["quarantine_count"], 1)
+            self.assertNotEqual(entry["status"], "skipped_unsanitizable")
+
+    def test_final_review_load_json_nofollow_fstat_and_fail_closed_callers(self) -> None:
+        import contextlib, io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. _load_json_nofollow rejects FIFO, symlink, and directory without blocking.
+            fifo_path = root / "pipe.json"
+            os.mkfifo(fifo_path)
+            with self.assertRaises(ValueError):
+                self.scanner._load_json_nofollow(fifo_path)
+            target = root / "real.json"
+            target.write_text("{}", encoding="utf-8")
+            link_path = root / "link.json"
+            link_path.symlink_to(target)
+            with self.assertRaises(ValueError):
+                self.scanner._load_json_nofollow(link_path)
+            dir_path = root / "dir.json"
+            dir_path.mkdir()
+            with self.assertRaises(ValueError):
+                self.scanner._load_json_nofollow(dir_path)
+
+            # 2. Corrupt/non-dict/symlink last-scan-cursors.json fails closed before writing/suppressing outbox.
+            for case in ("corrupt_json", "non_dict", "symlink"):
+                with self.subTest(cursors_case=case):
+                    st_dir = root / f"st_cur_{case}"
+                    self.scanner.open_state_dir(st_dir)
+                    cur_path = st_dir / "last-scan-cursors.json"
+                    if case == "corrupt_json":
+                        cur_path.write_text("{bad", encoding="utf-8")
+                        cur_path.chmod(0o600)
+                    elif case == "non_dict":
+                        cur_path.write_text("[]", encoding="utf-8")
+                        cur_path.chmod(0o600)
+                    else:
+                        ext = root / f"ext_cur_{case}.json"
+                        ext.write_text("{}", encoding="utf-8")
+                        cur_path.symlink_to(ext)
+                    staged = root / f"staged_cur_{case}.json"
+                    self._write_staged(
+                        staged,
+                        [self._valid_proposal("cursor-fail-closed")],
+                        "20261230-123100-00000021",
+                        ["desktop:" + "8" * 64],
+                    )
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        rc = self.scanner.run_publish(
+                            self._pub_ns(staged, st_dir, root / "r", root / "h", publish_mode="local")
+                        )
+                    self.assertEqual(rc, 1)
+                    self.assertIn("held back: ephemeral_cursors_error", buf.getvalue())
+                    ob_dir = st_dir / "outbox"
+                    self.assertEqual(list(ob_dir.glob("*.json")) if ob_dir.exists() else [], [])
+
+            # 3. Symlinked outbox/ raises ValueError in _find_pending_outbox_count.
+            st_sym_ob = root / "st_sym_ob"
+            self.scanner.open_state_dir(st_sym_ob)
+            ext_ob = root / "ext_ob"
+            ext_ob.mkdir()
+            (st_sym_ob / "outbox").symlink_to(ext_ob)
+            with self.assertRaises(ValueError):
+                self.scanner._find_pending_outbox_count(st_sym_ob)
+
+            # 4. Corrupt/symlink outbox/*.json blocks Clean sweep, local cursor advance, and blocklist unlink.
+            for case in ("corrupt_json", "symlink"):
+                with self.subTest(outbox_case=case):
+                    st_ob = root / f"st_ob_{case}"
+                    brain = root / f"brain_{case}"
+                    brain.mkdir()
+                    self.scanner.open_state_dir(st_ob / "outbox")
+                    bad_file = st_ob / "outbox" / "broken.json"
+                    if case == "corrupt_json":
+                        bad_file.write_text("{corrupt", encoding="utf-8")
+                        bad_file.chmod(0o600)
+                    else:
+                        ext_f = root / f"ext_ob_{case}.json"
+                        ext_f.write_text("{}", encoding="utf-8")
+                        bad_file.symlink_to(ext_f)
+                    self.assertGreaterEqual(self.scanner._find_pending_outbox_count(st_ob), 1)
+                    bl_path = st_ob / "last-scan-blocklist.json"
+                    self.scanner.save_json_atomic(bl_path, {"terms": ["keep-this-slug"]})
+                    scan_buf = io.StringIO()
+                    with contextlib.redirect_stdout(scan_buf):
+                        self.scanner.run_scan(self._scan_ns([brain], st_ob, REPO_ROOT, root / "h"))
+                    self.assertFalse(scan_buf.getvalue().startswith("Clean sweep"))
+                    self.assertTrue(bl_path.exists())
+
+                    sess_key = "desktop:" + "a" * 64
+                    self.scanner.save_json_atomic(
+                        st_ob / "last-scan-cursors.json",
+                        {
+                            sess_key: {
+                                "last_line_index": 1,
+                                "byte_offset": 10,
+                                "head_len": 10,
+                                "head_hash": "a" * 16,
+                                "started_at_iso": "2026-12-30T09:00:00Z",
+                                "ended_at_iso": "2026-12-30T09:01:00Z",
+                                "status": "swept",
+                                "quarantine_count": 0,
+                                "updated_at_iso": "2026-12-30T10:00:00Z",
+                            }
+                        },
+                    )
+                    staged = root / f"staged_ob_{case}.json"
+                    self._write_staged(staged, [], "20261230-123200-00000022", [sess_key])
+                    pub_buf = io.StringIO()
+                    with contextlib.redirect_stdout(pub_buf):
+                        rc_loc = self.scanner.run_publish(
+                            self._pub_ns(staged, st_ob, root / "r", root / "h", publish_mode="local")
+                        )
+                    self.assertEqual(rc_loc, 1)
+                    self.assertIn("held back: outbox_state_error", pub_buf.getvalue())
+                    self.assertNotIn(sess_key, self.scanner.load_state(st_ob)["sessions"])
+                    self.assertTrue(bl_path.exists())
+
+            # 5. local mode must NOT write digest or overwrite corrupt *-local.json when outbox has errors.
+            st_loc_ord = root / "st_loc_ord"
+            self.scanner.open_state_dir(st_loc_ord / "outbox")
+            loc_prop = self._valid_proposal("local-order-corrupt")
+            loc_fp = self.scanner.compute_fingerprint(
+                loc_prop["target_path"], loc_prop["target_anchor"], loc_prop["topic_slug"]
+            )
+            loc_ob = st_loc_ord / "outbox" / self.scanner._outbox_filename(loc_fp, "local")
+            loc_ob.write_text("{corrupt-local", encoding="utf-8")
+            loc_ob.chmod(0o600)
+            staged_loc = root / "staged_loc_ord.json"
+            self._write_staged(staged_loc, [loc_prop], "20261230-123250-00000024", ["desktop:" + "9" * 64])
+            loc_buf = io.StringIO()
+            with contextlib.redirect_stdout(loc_buf):
+                rc_loc_ord = self.scanner.run_publish(
+                    self._pub_ns(staged_loc, st_loc_ord, root / "r", root / "h", publish_mode="local")
+                )
+            self.assertEqual(rc_loc_ord, 1)
+            self.assertIn("held back: outbox_state_error", loc_buf.getvalue())
+            self.assertEqual(loc_ob.read_text(encoding="utf-8"), "{corrupt-local")
+            reports_loc = st_loc_ord / "reports"
+            self.assertEqual(list(reports_loc.glob("*.md")) if reports_loc.exists() else [], [])
+
+            # 6. Unreadable outbox/ (chmod 000) must fail closed in _inspect_outbox() (skip as root).
+            if os.geteuid() != 0:
+                st_unr_ob = root / "st_unr_ob"
+                unr_ob = st_unr_ob / "outbox"
+                self.scanner.open_state_dir(unr_ob)
+                unr_ob.chmod(0o000)
+                try:
+                    pending_u, errors_u = self.scanner._inspect_outbox(st_unr_ob)
+                    self.assertEqual(pending_u, 0)
+                    self.assertGreaterEqual(errors_u, 1)
+                    self.assertGreaterEqual(self.scanner._find_pending_outbox_count(st_unr_ob), 1)
+                finally:
+                    unr_ob.chmod(0o700)
+
+            # 7. github-issue mode refuses to overwrite existing corrupt same-fp outbox record.
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            cfg = root / "cfg.json"
+            log = root / "gh.log"
+            self._make_fake_gh(bin_dir, cfg, log)
+            st_same = root / "st_same_corrupt"
+            self.scanner.open_state_dir(st_same / "outbox")
+            prop = self._valid_proposal("same-fp-corrupt")
+            fp = self.scanner.compute_fingerprint(prop["target_path"], prop["target_anchor"], prop["topic_slug"])
+            ob_name = self.scanner._outbox_filename(fp, "repo:octo/repo-a")
+            ob_path = st_same / "outbox" / ob_name
+            ob_path.write_text("{broken-same-fp", encoding="utf-8")
+            ob_path.chmod(0o600)
+            staged_same = root / "staged_same.json"
+            self._write_staged(staged_same, [prop], "20261230-123300-00000023", ["desktop:" + "b" * 64])
+            cfg.write_text(json.dumps({"counter_file": str(root / "cs"), "issues": []}), encoding="utf-8")
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{bin_dir}:{old_path}"
+            try:
+                out_same = io.StringIO()
+                with contextlib.redirect_stdout(out_same):
+                    rc_same = self.scanner.run_publish(self._pub_ns(staged_same, st_same, root / "r", root / "h"))
+                self.assertEqual(rc_same, 1)
+                self.assertIn("held back: outbox_state_error", out_same.getvalue())
+                self.assertEqual(ob_path.read_text(encoding="utf-8"), "{broken-same-fp")
+                self.assertEqual([a for a in self._gh_calls(log) if a[:2] == ["issue", "create"]], [])
+            finally:
+                os.environ["PATH"] = old_path
+
+    def test_final_review_retry_shape_blocklist_union_empty_sessions_and_zero_max_flagged(self) -> None:
+        import contextlib, io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            cfg = root / "cfg.json"
+            log = root / "gh.log"
+            self._make_fake_gh(bin_dir, cfg, log)
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{bin_dir}:{old_path}"
+            try:
+                # 1. Retry proposal shape rejects non-string surfaces_seen and blind_verifier != PASS.
+                st_shape = root / "st_shape"
+                self.scanner.open_state_dir(st_shape / "outbox")
+                bad_surfaces = self._valid_proposal("bad-surfaces", surfaces_seen=[123])
+                bad_verifier = self._valid_proposal("bad-verifier", blind_verifier="PENDING")
+                for idx, prop in enumerate((bad_surfaces, bad_verifier)):
+                    fp = self.scanner.compute_fingerprint(prop["target_path"], prop["target_anchor"], prop["topic_slug"])
+                    self.scanner.save_json_atomic(
+                        st_shape / "outbox" / self.scanner._outbox_filename(fp, "repo:octo/repo-a"),
+                        {
+                            "fingerprint": fp,
+                            "sweep_id": f"20261230-12400{idx}-0000003{idx}",
+                            "issue_repo": "octo/repo-a",
+                            "contributing_sessions": ["desktop:" + "c" * 64],
+                            "proposal": prop,
+                            "body": "placeholder",
+                            "status": "pending_publish",
+                            "updated_at_iso": "2026-12-30T12:00:00Z",
+                        },
+                    )
+                staged_empty = root / "staged_empty.json"
+                self._write_staged(staged_empty, [], "20261230-124100-00000032", ["desktop:" + "d" * 64])
+                cfg.write_text(json.dumps({"counter_file": str(root / "c_shape"), "issues": []}), encoding="utf-8")
+                buf_shape = io.StringIO()
+                with contextlib.redirect_stdout(buf_shape):
+                    rc_shape = self.scanner.run_publish(self._pub_ns(staged_empty, st_shape, root / "r", root / "h"))
+                self.assertEqual(rc_shape, 0)
+                self.assertEqual(buf_shape.getvalue().count("held back: schema_validation"), 2)
+                for ob_file in (st_shape / "outbox").glob("*.json"):
+                    self.assertEqual(json.loads(ob_file.read_text(encoding="utf-8"))["status"], "rejected_retry")
+
+                # 2. run_scan unions prior blocklist terms when pending_outbox > 0 and preserves corrupt blocklist.
+                brain_u = root / "brain_union"
+                old_ts = (self.now_utc - datetime.timedelta(hours=2)).timestamp()
+                self._write_jsonl(
+                    brain_u / "66666666-0000-0000-0000-000000000001" / ".system_generated" / "logs" / "transcript.jsonl",
+                    [
+                        {"type": "USER_INPUT", "created_at": "2026-12-30T09:00:00Z", "content": "read file"},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-12-30T09:01:00Z",
+                            "tool_calls": [{"name": "read_file", "args": {"Path": "/work/newer-client-slug/app.py"}}],
+                        },
+                    ],
+                    old_ts,
+                )
+                st_u = root / "st_union"
+                self.scanner.open_state_dir(st_u / "outbox")
+                p_u = self._valid_proposal("union-pending")
+                fp_u = self.scanner.compute_fingerprint(p_u["target_path"], p_u["target_anchor"], p_u["topic_slug"])
+                self.scanner.save_json_atomic(
+                    st_u / "outbox" / self.scanner._outbox_filename(fp_u, "repo:octo/repo-a"),
+                    {
+                        "fingerprint": fp_u,
+                        "sweep_id": "20261230-124200-00000033",
+                        "issue_repo": "octo/repo-a",
+                        "contributing_sessions": [],
+                        "proposal": p_u,
+                        "body": "body",
+                        "status": "pending_publish",
+                        "updated_at_iso": "2026-12-30T12:00:00Z",
+                    },
+                )
+                bl_u = st_u / "last-scan-blocklist.json"
+                self.scanner.save_json_atomic(bl_u, {"terms": ["legacy-client-slug"]})
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_scan(self._scan_ns([brain_u], st_u, REPO_ROOT, root / "h"))
+                terms_u = set(json.loads(bl_u.read_text(encoding="utf-8"))["terms"])
+                self.assertIn("legacy-client-slug", terms_u)
+                self.assertIn("newer-client-slug", terms_u)
+
+                # Corrupt blocklist preserved while pending_outbox > 0 so publish fails closed.
+                bl_u.write_text("{corrupt-bl", encoding="utf-8")
+                bl_u.chmod(0o600)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_scan(self._scan_ns([brain_u], st_u, REPO_ROOT, root / "h"))
+                self.assertEqual(bl_u.read_text(encoding="utf-8"), "{corrupt-bl")
+                buf_bl = io.StringIO()
+                with contextlib.redirect_stdout(buf_bl):
+                    rc_bl = self.scanner.run_publish(self._pub_ns(staged_empty, st_u, root / "r", root / "h"))
+                self.assertEqual(rc_bl, 1)
+                self.assertIn("held back: ephemeral_blocklist_error", buf_bl.getvalue())
+
+                # 3. Retried record with empty contributing_sessions must NOT inherit current batch timestamps.
+                st_emp = root / "st_empty_sess"
+                self.scanner.open_state_dir(st_emp / "outbox")
+                p_emp = self._valid_proposal("empty-sessions-retry")
+                fp_emp = self.scanner.compute_fingerprint(p_emp["target_path"], p_emp["target_anchor"], p_emp["topic_slug"])
+                closed_issue = {
+                    "number": 88,
+                    "state": "closed",
+                    "state_reason": "completed",
+                    "closed_at": "2026-12-20T00:00:00Z",
+                    "user": {"login": "octo"},
+                    "body": self.scanner.render_issue_body(p_emp, fp_emp),
+                }
+                self.scanner.save_json_atomic(
+                    st_emp / "outbox" / self.scanner._outbox_filename(fp_emp, "repo:octo/repo-a"),
+                    {
+                        "fingerprint": fp_emp,
+                        "sweep_id": "20261230-124300-00000034",
+                        "issue_repo": "octo/repo-a",
+                        "contributing_sessions": [],
+                        "started_isos": ["2026-12-10T00:00:00Z"],
+                        "proposal": p_emp,
+                        "body": "body",
+                        "status": "pending_publish",
+                        "updated_at_iso": "2026-12-30T12:00:00Z",
+                    },
+                )
+                new_sess = "desktop:" + "f" * 64
+                self.scanner.save_json_atomic(
+                    st_emp / "last-scan-cursors.json",
+                    {
+                        new_sess: {
+                            "started_at_iso": "2026-12-29T00:00:00Z",
+                            "ended_at_iso": "2026-12-29T01:00:00Z",
+                            "status": "swept",
+                            "quarantine_count": 0,
+                        }
+                    },
+                )
+                staged_new = root / "staged_new.json"
+                self._write_staged(staged_new, [], "20261230-124400-00000035", [new_sess])
+                cfg.write_text(json.dumps({"counter_file": str(root / "c_emp"), "issues": [closed_issue]}), encoding="utf-8")
+                log.write_text("", encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_publish(self._pub_ns(staged_new, st_emp, root / "r", root / "h"))
+                self.assertEqual([a for a in self._gh_calls(log) if a[:2] == ["issue", "create"]], [])
+
+                # 4. max_flagged_sessions=0 must NOT print Clean sweep or unlink blocklist when sessions qualified.
+                brain_z = root / "brain_zero"
+                self._write_jsonl(
+                    brain_z / "77777777-0000-0000-0000-000000000001" / ".system_generated" / "logs" / "transcript.jsonl",
+                    [
+                        {"type": "USER_INPUT", "created_at": "2026-12-30T09:00:00Z", "content": "start"},
+                        {"type": "PLANNER_RESPONSE", "created_at": "2026-12-30T09:01:00Z", "tool_calls": []},
+                        {"type": "USER_INPUT", "created_at": "2026-12-30T09:02:00Z", "content": "always run full tests in all repos"},
+                    ],
+                    old_ts,
+                )
+                st_z = root / "st_zero"
+                bl_z = st_z / "last-scan-blocklist.json"
+                self.scanner.save_json_atomic(bl_z, {"terms": ["keep-zero-slug"]})
+                buf_z = io.StringIO()
+                with contextlib.redirect_stdout(buf_z):
+                    rc_z = self.scanner.run_scan(
+                        self._scan_ns([brain_z], st_z, REPO_ROOT, root / "h", max_flagged_sessions=0)
+                    )
+                self.assertEqual(rc_z, 0)
+                self.assertFalse(buf_z.getvalue().startswith("Clean sweep"))
+                self.assertEqual(json.loads(buf_z.getvalue())["flagged_count"], 0)
+                self.assertTrue(bl_z.exists())
             finally:
                 os.environ["PATH"] = old_path
 
