@@ -92,7 +92,10 @@ agent-config/antigravity/
 │   └── retro/
 │       ├── SKILL.md                     # Propose-only transcript & harness audit skill
 │       ├── references/prose-ablation.md # Optional multi-file prose audit & blinded ablation guide
-│       └── scripts/analyze_usage.py     # Offline transcript, cache-hit & waste-detector analyzer
+│       └── scripts/
+│           ├── analyze_usage.py         # Thin CLI shim for usage_analyzer
+│           └── usage_analyzer/          # Modular transcript, cache-hit & waste-detector package
+├── scripts/setup_helpers.sh             # Prerequisite, env, validation & materialize helpers for setup.sh
 ├── statusline/statusline.sh             # ANSI statusline (model, cwd, git, ctx, cache, quota, subagents)
 ├── tests/
 │   ├── run_tests.sh                     # Test suite entry point

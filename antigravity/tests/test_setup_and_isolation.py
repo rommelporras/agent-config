@@ -61,7 +61,7 @@ class TestSetupAndZeroPollution(unittest.TestCase):
             ws_space.mkdir()
 
             # Copy only tracked template files/dirs (never .env.local or .local/)
-            for subdir in ("settings", "mcp", "hooks", "statusline", "skills"):
+            for subdir in ("settings", "mcp", "hooks", "statusline", "skills", "scripts"):
                 shutil.copytree(PROJECT_ROOT / subdir, repo / subdir)
             shutil.copytree(PROJECT_ROOT / ".agents" / "rules", repo / ".agents" / "rules")
             shutil.copytree(PROJECT_ROOT / ".agents" / "agents", repo / ".agents" / "agents")
@@ -183,7 +183,7 @@ class TestSetupAndZeroPollution(unittest.TestCase):
             home = tmp / "home"
             home.mkdir()
 
-            for subdir in ("settings", "mcp", "hooks", "statusline", "skills"):
+            for subdir in ("settings", "mcp", "hooks", "statusline", "skills", "scripts"):
                 shutil.copytree(PROJECT_ROOT / subdir, repo / subdir)
             shutil.copytree(PROJECT_ROOT / ".agents" / "rules", repo / ".agents" / "rules")
             shutil.copytree(PROJECT_ROOT / ".agents" / "agents", repo / ".agents" / "agents")
@@ -296,7 +296,7 @@ class TestSetupAndZeroPollution(unittest.TestCase):
             (kiro_root / "settings" / "mcp_config.json").write_text("{}\n", encoding="utf-8")
             (kiro_root / "links" / "custom-steering.md").symlink_to(kiro_root / "steering" / "custom.md")
 
-            for subdir in ("settings", "mcp", "hooks", "statusline", "skills"):
+            for subdir in ("settings", "mcp", "hooks", "statusline", "skills", "scripts"):
                 shutil.copytree(PROJECT_ROOT / subdir, repo / subdir)
             shutil.copytree(PROJECT_ROOT / ".agents" / "rules", repo / ".agents" / "rules")
             shutil.copytree(PROJECT_ROOT / ".agents" / "agents", repo / ".agents" / "agents")
