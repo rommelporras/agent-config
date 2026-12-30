@@ -17,6 +17,22 @@ from unittest import mock
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = PROJECT_ROOT.parent
 
+DENIED_AGY_FLAGS = (
+    "-p",
+    "--print",
+    "--prompt",
+    "--mode",
+    "--output-format",
+    "--json-schema",
+    "--agent",
+    "-c",
+    "--continue",
+    "--resume",
+    "--sandbox",
+    "--model",
+    "--settings",
+)
+
 
 def _extract_deny_rule_regex(desktop_permissions_text: str, rule_number: int) -> str:
     """Extract the `regex:...` pattern for numbered Deny rule `rule_number`."""
@@ -83,6 +99,7 @@ class TestLiveAgyValidation(unittest.TestCase):
                     env={**os.environ, "HOME": tmpdir},
                     capture_output=True,
                     text=True,
+                    timeout=30,
                     check=False,
                 )
                 self.assertEqual(
@@ -104,7 +121,15 @@ class TestLiveAgyValidation(unittest.TestCase):
             (home / ".gemini" / "config" / "agents").symlink_to(PROJECT_ROOT / ".agents" / "agents")
 
             env = {**os.environ, "HOME": str(home)}
-            completed = subprocess.run(["agy", "agents"], cwd=home, env=env, capture_output=True, text=True, check=False)
+            completed = subprocess.run(
+                ["agy", "agents"],
+                cwd=home,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertIn("code-auditor", completed.stdout)
             for subagent_only in (
@@ -139,7 +164,11 @@ class TestLiveAgyValidation(unittest.TestCase):
                 timeout=30,
                 check=False,
             )
-            self.assertEqual(completed.returncode, 0, f"setup.sh --validate failed:\n{completed.stdout}\n{completed.stderr}")
+            self.assertEqual(
+                completed.returncode,
+                0,
+                f"setup.sh --validate failed:\n{completed.stdout}\n{completed.stderr}",
+            )
             self.assertIn(f"[OK] agy detected: {fake_agy}", completed.stdout)
             self.assertFalse(canary.exists(), "setup.sh --validate must not execute agy")
 
@@ -163,7 +192,7 @@ class TestLiveAgyValidation(unittest.TestCase):
 
 
 class TestAgyValidationPolicyAndPermissions(unittest.TestCase):
-    """Verify CLI/Desktop/shared-rule alignment for `agy` validation subcommands."""
+    """Verify CLI/Desktop/shared-rule alignment and bypass resistance for `agy` rules."""
 
     def test_settings_allows_agy_validation_and_denies_prompt_sessions(self) -> None:
         settings = json.loads((PROJECT_ROOT / "settings" / "settings.json").read_text(encoding="utf-8"))
@@ -173,26 +202,61 @@ class TestAgyValidationPolicyAndPermissions(unittest.TestCase):
         for required_allow in (
             "command(agy plugin validate *)",
             "command(agy agents)",
-            "command(agy agents *)",
             "command(agy --version)",
             "command(uvx ruff check *)",
             "command(uvx mypy *)",
         ):
             self.assertIn(required_allow, allowlist)
-
-        for required_deny in (
-            "command(agy)",
-            "command(agy -p*)",
-            "command(agy --print*)",
-            "command(agy * -p *)",
-            "command(agy * --print*)",
-            "command(agy --agent *)",
-            "command(agy * --agent *)",
-        ):
-            self.assertIn(required_deny, denylist)
+        self.assertNotIn("command(agy agents *)", allowlist)
 
         deny_inner_patterns = [rule[len("command(") : -1] for rule in denylist if rule.startswith("command(")]
-        for allowed_cmd in ("agy plugin validate /tmp/bundle --strict", "agy agents", "agy --version"):
+        for flag in DENIED_AGY_FLAGS:
+            sample = f"agy plugin validate /tmp/x {flag} val"
+            self.assertTrue(
+                any(fnmatch.fnmatchcase(sample, pattern) for pattern in deny_inner_patterns),
+                f"settings.json deny rules failed to cover flag {flag!r} ({sample!r})",
+            )
+
+        blocked_single_commands = (
+            "agy",
+            'agy "summarize repo"',
+            'agy -p "hi"',
+            "agy -p=hi",
+            'agy -p"hi"',
+            'agy --print "hi"',
+            "agy --print=hi",
+            'agy --prompt "hi"',
+            "agy --sandbox -p",
+            'agy --sandbox -p"hi"',
+            "agy --agent code-auditor",
+            "agy --agent=code-auditor",
+            "agy --mode auto",
+            "agy --output-format json",
+            "agy --json-schema s.json",
+            "agy -c",
+            "agy --continue",
+            "agy --resume abc",
+            "agy --model gemini-4-hydrogen",
+            'agy --settings "{}" -c',
+            "env agy -p hi",
+            "env -u FOO agy -p hi",
+            "nice -n 10 agy -p hi",
+            "/home/u/.local/bin/agy",
+            "/home/u/.local/bin/agy -p hi",
+        )
+        for blocked_cmd in blocked_single_commands:
+            self.assertTrue(
+                any(fnmatch.fnmatchcase(blocked_cmd, pattern) for pattern in deny_inner_patterns),
+                f"settings.json deny rules failed to block: {blocked_cmd!r}",
+            )
+
+        for allowed_cmd in (
+            "agy plugin validate /tmp/bundle --strict",
+            "agy plugin validate /path/with-p/bundle --strict",
+            "agy plugin validate /tmp/foo-agent --strict",
+            "agy agents",
+            "agy --version",
+        ):
             for deny_pattern in deny_inner_patterns:
                 self.assertFalse(
                     fnmatch.fnmatchcase(allowed_cmd, deny_pattern),
@@ -206,26 +270,68 @@ class TestAgyValidationPolicyAndPermissions(unittest.TestCase):
             self.assertNotIn(lookaround, raw_regex, f"Unsupported lookaround {lookaround!r} in Deny #7 regex")
         compiled = re.compile(raw_regex)
 
+        for flag in DENIED_AGY_FLAGS:
+            self.assertIn(flag, raw_regex, f"Desktop Deny #7 regex missing CLI parity flag {flag!r}")
+
         blocked_commands = (
             "agy",
             "agy ",
             "echo hi && agy",
             "agy; echo hi",
+            "(agy)",
+            "(agy -p hi)",
+            "echo hi && (agy -p foo)",
+            "agy plugin validate /tmp/bundle\nagy -p hi",
             'agy -p "hi"',
             "agy -p=hi",
+            'agy -p"hi"',
+            "agy -phi",
             'agy --print "hi"',
+            "agy --print=hi",
+            'agy --prompt "hi"',
             'agy --sandbox -p "hi"',
+            'agy --sandbox -p"hi"',
+            "agy --sandbox -p",
             "agy --agent code-auditor",
+            "agy --agent=code-auditor",
             "agy --mode auto",
+            "agy --output-format json",
+            "agy --json-schema s.json",
+            "agy -c",
+            "agy --continue",
+            "agy --resume abc",
+            "agy --sandbox",
+            "agy --model gemini-4-hydrogen",
+            'agy --settings "{}" -c',
+            'agy "summarize repo"',
+            'agy --sandbox "summarize repo"',
+            "env agy",
+            "env agy -p hi",
+            "env -u FOO agy -p hi",
+            "nice -n 10 agy -p hi",
+            "RUN_LIVE_AGY_TESTS=1 agy -p hi",
+            "FOO=bar agy",
+            "/home/u/.local/bin/agy",
+            "/home/u/.local/bin/agy -p hi",
+            "agy plugin validate /tmp/x --mode auto",
+            "agy plugin validate /tmp/x --agent=code-auditor",
+            'agy plugin validate /tmp/x -p"hi"',
         )
         for cmd in blocked_commands:
             self.assertIsNotNone(compiled.search(cmd), f"Deny #7 regex failed to block: {cmd!r}")
 
         allowed_commands = (
             "agy plugin validate /tmp/bundle --strict",
+            "agy plugin validate /path/with-p/bundle --strict",
+            "agy plugin validate /tmp/foo-agent --strict",
             "agy agents",
             "agy --version",
             "RUN_LIVE_AGY_TESTS=1 ./antigravity/tests/run_tests.sh",
+            "myagy",
+            "myagy -p hi",
+            "echo agy",
+            "grep agy README.md",
+            'echo "agy -p foo"',
         )
         for cmd in allowed_commands:
             self.assertIsNone(compiled.search(cmd), f"Deny #7 regex erroneously blocked: {cmd!r}")

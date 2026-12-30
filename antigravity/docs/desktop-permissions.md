@@ -6,7 +6,7 @@ Antigravity 2.0 Desktop stores GUI permissions separately from `~/.gemini/antigr
 
 ## Manual Sync Tracker
 
-- [ ] 2026-12-31 — **Terminal commands → Deny #7 (`agy` prompt & interactive sessions)**: Block bare `agy` and prompt/execution flags (`-p`, `--print`, `--mode`, `--output-format`, `--json-schema`, `--agent`) while keeping read-only validation (`agy plugin validate`, `agy agents`, `agy --version`) allowed.
+- [ ] 2026-12-31 — **Terminal commands → Deny #7 (`agy` prompt & interactive sessions)**: Block bare `agy`, positional prompts, wrapper/path forms (`env`/`nice`/absolute path), subshells, multiline chains, and execution/session flags (`-p`, `--print`, `--prompt`, `--mode`, `--output-format`, `--json-schema`, `--agent`, `-c`, `--continue`, `--resume`, `--sandbox`, `--model`, `--settings`) while keeping read-only validation (`agy plugin validate`, `agy agents`, `agy --version`) allowed.
 - [ ] 2026-12-04 — **Terminal commands → Deny #2 (Destructive Git)**: Replace regex to allow non-force `git push` to `main`/`master` via `Ask` while keeping `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, `+` force refspecs, `git clean -f`, and `git reset --hard` denied.
 - [x] Baseline — **File Permissions (`This Computer`)**: `Deny` `/home/<user>/.aws` and `/home/<user>/.ssh` under **File reads** and **File writes**.
 
@@ -55,9 +55,9 @@ Open **Settings → General → Permissions → Advanced → Tool permissions �
    ```text
    regex:\baws\b[^;&|\n]*(\b(create|delete|update|put|modify|terminate|start|stop|run|register|deregister|enable|disable|attach|detach|tag|untag)-|\binvoke\b|\bs3\s+(rm|rb|mb|cp|mv|sync)\b|\bcloudformation\s+deploy\b|\bsecretsmanager\s+get-secret-value\b|\bssm\s+get-parameter|\becr\s+get-login-password\b)
    ```
-7. **`agy` prompt & interactive sessions** (blocks bare `agy` and execution flags while keeping offline validation subcommands like `agy plugin validate`, `agy agents`, and `agy --version` allowed):
+7. **`agy` prompt & interactive sessions** (blocks bare `agy`, positional prompts, wrapper/path forms, subshells, multiline chains, and execution/session flags while keeping offline validation subcommands `agy plugin validate`, `agy agents`, and `agy --version` allowed):
    ```text
-   regex:(^|[;&|]\s*)agy(\s*($|[;&|])|[^;&|\n]*\s(-p|--print|--mode|--output-format|--json-schema|--agent)(\s|=|[;&|]|$))
+   regex:(^|[;&|(\n]\s*)([A-Za-z_]\w*=\S+\s+)*((env|nice)(\s+-\S+(\s+[^-\s]\S*)?)*\s+)*([A-Za-z_]\w*=\S+\s+)*(\S*/)?agy(\s*($|[;&|)\n])|\s+["']|[^;&|\n]*\s(-p|--print|--prompt|--mode|--output-format|--json-schema|--agent|-c|--continue|--resume|--sandbox|--model|--settings)($|[\s=;&|)"'])|[^;&|\n]*\s-p[^\s;&|)\n]*)
    ```
 
 ### 3 `Ask` Rules

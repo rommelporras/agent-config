@@ -31,7 +31,7 @@ An **Orchestrator-first**, path-agnostic configuration harness for [Google Antig
 # 2. Validate JSON syntax, command(...) permission patterns, and script integrity
 ./setup.sh --validate
 
-# 3. Verify custom agent discovery (human maintainer only; never invoke agy from agents) and run tests
+# 3. Verify custom agent discovery (offline validation subcommand) and run tests
 agy agents
 ./tests/run_tests.sh
 ```
@@ -96,7 +96,8 @@ agent-config/antigravity/
 ├── statusline/statusline.sh             # ANSI statusline (model, cwd, git, ctx, cache, quota, subagents)
 ├── tests/
 │   ├── run_tests.sh                     # Test suite entry point
-│   └── test_suite.py                    # Schema, live agy CLI, hook, statusline, setup & privacy tests
+│   ├── test_agy_validation.py           # Live agy CLI validation (opt-in) & policy/regex tests
+│   └── test_suite.py                    # Schema, hook, statusline, setup & privacy tests
 ├── AGENTS.md                            # Repo-local governance & verification gates
 ├── .env.example                         # Local workspace & optional Kiro env template
 └── setup.sh                             # Idempotent config materializer & symlink installer
