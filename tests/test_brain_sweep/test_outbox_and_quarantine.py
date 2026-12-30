@@ -5,20 +5,21 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import stat
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
+from .fixtures import BrainSweepTestCase, REPO_ROOT
 
 
 class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
     """Outbox persistence, HTTP failure retries, quarantine transitions, and error handling tests."""
 
     def test_partial_http_500_retains_outbox_and_does_not_advance_cursor(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -114,7 +115,9 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
             self.assertTrue(all(s == "published" for s in statuses_after))
 
     def test_two_strike_quarantine_transitions_to_skipped_unsanitizable(self) -> None:
-        import argparse, io, contextlib
+        import argparse
+        import io
+        import contextlib
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -156,7 +159,8 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
             self.assertNotIn(bad_email, (state_dir / "state.json").read_text())
 
     def test_critical_1_retry_sanitization_failure_quarantines_and_keeps_blocklist(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -210,7 +214,8 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
                 os.environ["PATH"] = old_path
 
     def test_important_5_outbox_repo_scoping_nondict_guard_and_batch_dedup(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -282,7 +287,8 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
                 os.environ["PATH"] = old_path
 
     def test_post_fix_child_cursors_repo_case_double_quarantine_resubmit_isos_and_synth_append(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -417,7 +423,8 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
                 os.environ["PATH"] = old_path
 
     def test_final_review_duplicate_contributing_sessions_quarantines_once(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         sess_key = "desktop:" + "7" * 64
         state: dict[str, Any] = {"sessions": {}}
@@ -446,7 +453,8 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
             self.assertNotEqual(entry["status"], "skipped_unsanitizable")
 
     def test_final_review_retry_shape_blocklist_union_empty_sessions_and_zero_max_flagged(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -615,7 +623,9 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
                 os.environ["PATH"] = old_path
 
     def test_audit_scan_oserror_quarantine_persist_label_limit_and_comment_state(self) -> None:
-        import contextlib, io, subprocess
+        import contextlib
+        import io
+        import subprocess
         from unittest import mock
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -676,10 +686,9 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
 
                 with (
                     mock.patch("brain_sweep.github_publish.subprocess.run", side_effect=_timeout_gh),
-                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stdout(io.StringIO()),self.assertRaises(subprocess.TimeoutExpired)
                 ):
-                    with self.assertRaises(subprocess.TimeoutExpired):
-                        self.scanner.run_publish(self._pub_ns(staged_bad, st_to, root / "r", root / "h"))
+                    self.scanner.run_publish(self._pub_ns(staged_bad, st_to, root / "r", root / "h"))
                 self.assertEqual(self.scanner.load_state(st_to)["sessions"][sess_key]["quarantine_count"], 1)
 
                 st_null = root / "st_null"

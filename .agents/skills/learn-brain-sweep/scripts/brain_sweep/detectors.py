@@ -188,7 +188,7 @@ def _is_gemini_config_path(raw_path: str) -> bool:
     return "/.gemini/config/" in normalized or normalized.endswith("/.gemini/config")
 
 
-def classify_learning_proposal(
+def classify_learning_proposal(  # noqa: C901
     session_dir: Path,
     records: list[dict[str, Any]],
     repo_root: Path,
@@ -250,7 +250,7 @@ def _is_abnormal_record(record: dict[str, Any]) -> bool:
     return status in ABNORMAL_STATUSES or record.get("type") == "ERROR_MESSAGE"
 
 
-def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[str, Any]:
+def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[str, Any]:  # noqa: C901
     """Detect structured friction and learning signals across a root session and its children."""
     records: list[dict[str, Any]] = list(root_bundle.get("records", []))
     session_dir = Path(root_bundle["session_dir"])

@@ -161,7 +161,7 @@ def _validate_text_field(field_name: str, value: Any, max_len: int) -> str:
     return value
 
 
-def validate_proposals_schema(payload: dict[str, Any], tracked_files: set[str]) -> list[dict[str, Any]]:
+def validate_proposals_schema(payload: dict[str, Any], tracked_files: set[str]) -> list[dict[str, Any]]:  # noqa: C901
     """Validate Stage 2A/2V closed-schema proposals payload and return validated proposals."""
     if not isinstance(payload, dict):
         raise ValueError("Proposals payload must be a JSON object")
@@ -240,9 +240,13 @@ def _extract_workspace_slugs(raw_path: str, repo_root_name: str) -> set[str]:
     if repo_root_name and repo_root_name.lower() in segments:
         return slugs
     for segment in segments:
-        if len(segment) >= 4 and segment not in GENERIC_WORKSPACE_DIRS and re.match(r"^[a-z0-9][a-z0-9._-]+$", segment):
-            if not re.match(r"^[a-z0-9_-]+\.(?:py|md|json|sh|ts|tsx|go|yml|yaml|txt)$", segment):
-                slugs.add(segment)
+        if (
+            len(segment) >= 4
+            and segment not in GENERIC_WORKSPACE_DIRS
+            and re.match(r"^[a-z0-9][a-z0-9._-]+$", segment)
+            and not re.match(r"^[a-z0-9_-]+\.(?:py|md|json|sh|ts|tsx|go|yml|yaml|txt)$", segment)
+        ):
+            slugs.add(segment)
     return slugs
 
 
@@ -264,7 +268,7 @@ def _load_privacy_blocklist_entries(repo_root: Path) -> set[str]:
     return entries
 
 
-def build_auto_blocklist(scanned_workspaces: set[str], home: Path, repo_root: Path) -> set[str]:
+def build_auto_blocklist(scanned_workspaces: set[str], home: Path, repo_root: Path) -> set[str]:  # noqa: C901
     """Build an in-memory-only blocklist of sibling workspace slugs and optional local blocklist terms."""
     repo_name = repo_root.name.lower()
     terms: set[str] = set()

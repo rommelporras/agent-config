@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from unittest import mock
 
 import jsonschema
@@ -181,7 +181,7 @@ RULE_FRONTMATTER_SCHEMA = {
 }
 
 
-def parse_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str]:
+def parse_frontmatter(content: str) -> tuple[dict[str, Any] | None, str]:
     """Parse YAML frontmatter delimited by `---` at the start of a Markdown file."""
     match = re.match(r"^---\s*\n(.*?)\n---\s*\n(.*)$", content, re.DOTALL)
     if not match:
@@ -208,11 +208,11 @@ def extract_rendered_shared_header(setup_sh_path: Path) -> str:
     return match.group(1) + "\n"
 
 
-def collect_always_on_rule_texts(monorepo_root: Path, project_root: Path) -> Tuple[str, str]:
+def collect_always_on_rule_texts(monorepo_root: Path, project_root: Path) -> tuple[str, str]:
     """Collect deployed global and repo-combined always-on rule text, counting shared standards once."""
     shared_header = extract_rendered_shared_header(monorepo_root / "setup.sh")
     shared_agents_text = (monorepo_root / "shared" / "AGENTS.md").read_text(encoding="utf-8")
-    global_parts: List[str] = [shared_header + shared_agents_text]
+    global_parts: list[str] = [shared_header + shared_agents_text]
 
     rules_dir = project_root / ".agents" / "rules"
     if rules_dir.is_dir():
@@ -225,7 +225,7 @@ def collect_always_on_rule_texts(monorepo_root: Path, project_root: Path) -> Tup
             if isinstance(frontmatter, dict) and frontmatter.get("trigger") == "always_on":
                 global_parts.append(rule_text)
 
-    combined_parts: List[str] = list(global_parts)
+    combined_parts: list[str] = list(global_parts)
     for local_rule in (
         project_root / "AGENTS.md",
         project_root / "GEMINI.md",
@@ -240,7 +240,7 @@ def collect_always_on_rule_texts(monorepo_root: Path, project_root: Path) -> Tup
     return global_text, combined_text
 
 
-def validate_rule_budget_override(
+def validate_rule_budget_override(  # noqa: C901
     architecture_text: str,
     global_cap: int,
     combined_cap: int,
@@ -309,7 +309,7 @@ def validate_rule_budget_override(
                 f"rejected_alternatives.{alt_key} must be a substantive non-placeholder explanation (>= 20 chars)"
             )
 
-    parsed_dates: Dict[str, datetime.date] = {}
+    parsed_dates: dict[str, datetime.date] = {}
     for date_key in ("approved_on", "expires_on"):
         raw_date = payload.get(date_key)
         if not isinstance(raw_date, str) or not ISO_DATE_RE.match(raw_date):
@@ -354,10 +354,10 @@ def validate_skill_file(skill_name: str, skill_path: Path, monorepo_root: Path) 
         raise AssertionError(f"Skill body too short (<= {min_body} chars) in {skill_path}")
 
 
-def validate_markdown_and_privacy_hygiene(
+def validate_markdown_and_privacy_hygiene(  # noqa: C901
     monorepo_root: Path,
-    md_files: List[Path],
-    scan_targets: List[Tuple[Path, str]],
+    md_files: list[Path],
+    scan_targets: list[tuple[Path, str]],
 ) -> None:
     """Validate balanced fences, relative links inside monorepo_root, and public-repo privacy patterns."""
     resolved_root = monorepo_root.resolve()
@@ -409,7 +409,7 @@ def validate_markdown_and_privacy_hygiene(
             raise AssertionError(f"Hardcoded local hostname in {rel}")
 
 
-def extract_markdown_links(markdown_text: str) -> List[Tuple[str, str]]:
+def extract_markdown_links(markdown_text: str) -> list[tuple[str, str]]:
     """Extract `[label](target)` links outside fenced and inline code spans."""
     cleaned = re.sub(r"```[a-zA-Z0-9_-]*\n.*?```", "", markdown_text, flags=re.DOTALL)
     cleaned = re.sub(r"`[^`\n]+`", "", cleaned)
@@ -940,7 +940,7 @@ class TestLiveHooksAndStatusline(unittest.TestCase):
 
         # Outside git repos (absent, empty, or null branch): omit git segment completely
         for vcs_val in (None, {}, {"branch": ""}, {"branch": None}):
-            data: Dict[str, Any] = {"model": "Orchestrator (Neon)", "cwd": "/tmp"}
+            data: dict[str, Any] = {"model": "Orchestrator (Neon)", "cwd": "/tmp"}
             if vcs_val is not None:
                 data["vcs"] = vcs_val
             out = subprocess.run([script], input=json.dumps(data), env=env, capture_output=True, text=True)
@@ -1018,7 +1018,7 @@ class TestLiveHooksAndStatusline(unittest.TestCase):
 
         # Zero-denominator, empty, missing, or invalid current_usage must omit cache:
         for bad_usage in (None, {}, {"input_tokens": 0, "cache_read_input_tokens": 0}, {"input_tokens": True}, {"input_tokens": -5}, {"input_tokens": "100"}):
-            cw: Dict[str, Any] = {"used_percentage": 10}
+            cw: dict[str, Any] = {"used_percentage": 10}
             if bad_usage is not None:
                 cw["current_usage"] = bad_usage
             res = subprocess.run([script], input=json.dumps({"cwd": "/tmp", "context_window": cw}), env=env, capture_output=True, text=True)
@@ -1195,7 +1195,7 @@ class TestRuleBudgetOverrideContract(unittest.TestCase):
     def _valid_override_payload(
         global_cap: int = 3400,
         combined_cap: int = 4150,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         return {
             "approved_global_cap": global_cap,
             "approved_combined_cap": combined_cap,
@@ -1296,7 +1296,7 @@ class TestRuleBudgetOverrideContract(unittest.TestCase):
             mutator(data)
             return f"<!-- rule-budget-override: {json.dumps(data)} -->\n"
 
-        invalid_cases: List[Tuple[str, str, int, int, datetime.date]] = [
+        invalid_cases: list[tuple[str, str, int, int, datetime.date]] = [
             ("missing_comment_combined", "# No override\n", 3300, 4001, today),
             ("missing_comment_global", "# No override\n", 3301, 4000, today),
             (
@@ -1494,9 +1494,8 @@ class TestRuleBudgetOverrideContract(unittest.TestCase):
         ]
 
         for name, doc, g_cap, c_cap, check_date in invalid_cases:
-            with self.subTest(case=name):
-                with self.assertRaises(AssertionError):
-                    validate_rule_budget_override(doc, g_cap, c_cap, check_date)
+            with self.subTest(case=name), self.assertRaises(AssertionError):
+                validate_rule_budget_override(doc, g_cap, c_cap, check_date)
 
         # Boundary equalities must be accepted.
         same_day_doc = make_doc(lambda d: d.update(approved_on="2026-12-29", expires_on="2026-12-29"))
@@ -1542,7 +1541,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             architecture_text,
             MAX_GLOBAL_RULE_TOKENS,
             MAX_COMBINED_RULE_TOKENS,
-            datetime.datetime.now(datetime.timezone.utc).date(),
+            datetime.datetime.now(datetime.UTC).date(),
         )
 
         global_deployed_text, combined_deployed_text = collect_always_on_rule_texts(MONOREPO_ROOT, PROJECT_ROOT)
@@ -2057,8 +2056,8 @@ class TestSetupAndZeroPollution(unittest.TestCase):
             self.assertTrue((claude_dst / "README.md").is_file())
 
     def test_zero_pollution_in_kiro_config(self) -> None:
-        def snapshot_tree(root: Path) -> Dict[str, Tuple[str, Any]]:
-            snap: Dict[str, Tuple[str, Any]] = {}
+        def snapshot_tree(root: Path) -> dict[str, tuple[str, Any]]:
+            snap: dict[str, tuple[str, Any]] = {}
             for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
                 dirnames.sort()
                 filenames.sort()
@@ -2135,7 +2134,7 @@ class TestUsageAnalyzer(unittest.TestCase):
             tr_path = sess_dir / "transcript.jsonl"
 
             secret_thinking = "RAW_THINKING_SHOULD_NEVER_APPEAR_IN_REPORT " + ("x" * 2100)
-            records: List[Any] = [
+            records: list[Any] = [
                 {"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE", "created_at": "2026-11-21T10:00:00Z", "content": "RAW_USER_PROMPT_DO_NOT_LEAK"},
                 {"step_index": 1, "source": "SYSTEM_SDK", "type": "SYSTEM_MESSAGE", "status": "DONE", "created_at": "2026-11-21T10:00:00Z", "content": "sys"},
                 # Turn 0 cold_start (turn0_input=12000), serial read 1

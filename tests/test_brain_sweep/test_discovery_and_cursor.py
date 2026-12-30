@@ -5,11 +5,9 @@ from __future__ import annotations
 import datetime
 import json
 import os
-import stat
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
 from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
 
@@ -145,7 +143,9 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
             self.assertEqual(cursor_mod["last_line_index"], 2)
 
     def test_scan_persists_install_salt_and_preserves_resumed_session_state(self) -> None:
-        import argparse, contextlib, io
+        import argparse
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -232,7 +232,8 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
                     denied.chmod(0o755)
 
     def test_important_3_already_swept_session_not_reflagged_until_new_records(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -293,7 +294,8 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
             self.assertNotEqual(data3["flagged_sessions"][0]["session_key"], s1_key)
 
     def test_important_4_eacces_session_subdir_and_read_all_records_counted(self) -> None:
-        import contextlib, io
+        import contextlib
+        import io
         from unittest import mock
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -330,9 +332,11 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
             self.scanner.save_state_atomic(state_dir, st)
 
             buf = io.StringIO()
-            with mock.patch("brain_sweep.scanner._read_all_records", side_effect=PermissionError("denied")):
-                with contextlib.redirect_stdout(buf):
-                    rc = self.scanner.run_scan(self._scan_ns([brain], state_dir, REPO_ROOT, root / "h"))
+            with (
+                mock.patch("brain_sweep.scanner._read_all_records", side_effect=PermissionError("denied")),
+                contextlib.redirect_stdout(buf),
+            ):
+                rc = self.scanner.run_scan(self._scan_ns([brain], state_dir, REPO_ROOT, root / "h"))
             self.assertEqual(rc, 0)
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["unreadable_sessions"], 1)

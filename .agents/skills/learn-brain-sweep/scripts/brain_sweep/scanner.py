@@ -47,7 +47,7 @@ def _resolve_scan_paths(args: argparse.Namespace) -> tuple[Path, Path, Path, dat
     repo_root = Path(
         raw_repo_root if (raw_repo_root is not None and str(raw_repo_root).strip()) else resolve_repo_root()
     ).resolve()
-    now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.timezone.utc)
+    now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.UTC)
     if getattr(args, "state_dir", None):
         state_dir = Path(args.state_dir)
     else:
@@ -89,7 +89,7 @@ def _merge_child_signals(
     return root_signals, root_has_new
 
 
-def run_scan(args: argparse.Namespace) -> int:
+def run_scan(args: argparse.Namespace) -> int:  # noqa: C901
     """Execute deterministic read-only Stage 1 transcript scan (never opens transcript_full.jsonl)."""
     home, repo_root, state_dir, now_utc = _resolve_scan_paths(args)
 
@@ -133,7 +133,7 @@ def run_scan(args: argparse.Namespace) -> int:
                         prior_ended = _parse_iso_utc(prior_cursor.get("ended_at_iso"))
                         if prior_ended is None:
                             prior_ended = datetime.datetime.fromtimestamp(
-                                transcript_path.stat().st_mtime, tz=datetime.timezone.utc
+                                transcript_path.stat().st_mtime, tz=datetime.UTC
                             )
                         if prior_ended >= cutoff_utc:
                             skipped_unsanitizable += 1

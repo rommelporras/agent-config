@@ -1,7 +1,6 @@
 """Lifecycle, precedence, isolation, and rollback tests for active harnesses."""
 
 import os
-from pathlib import Path
 from test_codex_setup import InstallerFixture
 
 

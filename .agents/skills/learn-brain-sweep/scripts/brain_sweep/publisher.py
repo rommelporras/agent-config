@@ -130,14 +130,14 @@ def _publish_local_mode(
     return 0
 
 
-def run_publish(args: argparse.Namespace) -> int:
+def run_publish(args: argparse.Namespace) -> int:  # noqa: C901
     """Validate, sanitize, and atomically publish proposals (local 0600 default or gated GitHub Issues)."""
     home = Path(getattr(args, "home", None) or Path.home())
     raw_repo_root = getattr(args, "repo_root", None)
     repo_root = Path(
         raw_repo_root if (raw_repo_root is not None and str(raw_repo_root).strip()) else resolve_repo_root()
     ).resolve()
-    now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.timezone.utc)
+    now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.UTC)
     if getattr(args, "state_dir", None):
         state_dir = Path(args.state_dir)
     else:
