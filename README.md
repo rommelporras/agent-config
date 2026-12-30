@@ -88,7 +88,7 @@ python3 -m unittest discover -s tests -v
 ./antigravity/tests/run_tests.sh
 ```
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `bash -n`, `shellcheck -S warning`, `ruff check .`, `mypy` (strict on `brain_sweep`), `(cd antigravity && ./setup.sh --validate)`, root unit tests (including the 450-line file-size ratchet in `tests/test_file_size_ratchet.py`), and `./antigravity/tests/run_tests.sh` on pull requests and pushes to `main`. `./setup.sh --check` is a local post-install check and is not run in CI.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `bash -n`, `shellcheck -S warning`, `ruff check .`, `mypy` (strict on `brain_sweep` and `scan_brain_sessions`), `(cd antigravity && ./setup.sh --validate)`, root unit tests (including the 450-line file-size ratchet in `tests/test_file_size_ratchet.py`), and `./antigravity/tests/run_tests.sh` on pull requests and pushes to `main`. `./setup.sh --check` is a local post-install check and is not run in CI.
 
 `./antigravity/tests/run_tests.sh` also enforces dual deployed always-on rule budgets (`< 3,300` est. tokens global / `< 4,000` est. tokens combined, including the `128`-byte generated header from `setup.sh`), validates frontmatter across root `.agents/skills/`, and checks links, fences, and privacy across root `.agents/skills/` and `docs/`.
 

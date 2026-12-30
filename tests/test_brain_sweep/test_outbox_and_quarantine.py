@@ -686,7 +686,7 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
 
                 with (
                     mock.patch("brain_sweep.github_publish.subprocess.run", side_effect=_timeout_gh),
-                    contextlib.redirect_stdout(io.StringIO()),self.assertRaises(subprocess.TimeoutExpired)
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(subprocess.TimeoutExpired)
                 ):
                     self.scanner.run_publish(self._pub_ns(staged_bad, st_to, root / "r", root / "h"))
                 self.assertEqual(self.scanner.load_state(st_to)["sessions"][sess_key]["quarantine_count"], 1)
