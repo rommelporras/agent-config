@@ -59,6 +59,14 @@ WRITE_TOOL_NAMES = frozenset({"edit_file", "write_file"})
 CONFIG_CMD_RE = re.compile(r"(?:^|\s)(?:\./)?(?:antigravity/)?setup\.sh\b|\bgit\s+commit\b")
 
 
+def _default_repo_root() -> Path:
+    """Resolve agent-config repository root from script location, falling back to CWD."""
+    candidate = Path(__file__).resolve().parents[4]
+    if (candidate / "setup.sh").is_file() and (candidate / "shared" / "AGENTS.md").is_file():
+        return candidate
+    return Path.cwd().resolve()
+
+
 def _load_retro_helpers() -> Any:
     """Import read-only parsing/metric helpers from retro without modifying retro."""
     repo_root = Path(__file__).resolve().parents[4]
@@ -907,7 +915,8 @@ def _merge_cursor_preserving_quarantine(
 def run_scan(args: argparse.Namespace) -> int:
     """Execute deterministic read-only Stage 1 transcript scan (never opens transcript_full.jsonl)."""
     home = Path(getattr(args, "home", None) or Path.home())
-    repo_root = Path(getattr(args, "repo_root", None) or Path.cwd()).resolve()
+    raw_repo_root = getattr(args, "repo_root", None)
+    repo_root = Path(raw_repo_root if (raw_repo_root is not None and str(raw_repo_root).strip()) else _default_repo_root()).resolve()
     now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.timezone.utc)
     if getattr(args, "state_dir", None):
         state_dir = Path(args.state_dir)
@@ -974,7 +983,7 @@ def run_scan(args: argparse.Namespace) -> int:
                         continue
                     # Analyze full transcript.jsonl for root collapsing, self-audit, and learning_proposal.md state.
                     full_records = new_records if prior_cursor is None else _read_all_records(tx_path)
-                except PermissionError:
+                except OSError:
                     unreadable_sessions += 1
                     continue
                 if is_self_audit_session(full_records):
@@ -1391,33 +1400,36 @@ def build_auto_blocklist(scanned_workspaces: set[str], home: Path, repo_root: Pa
         except (OSError, json.JSONDecodeError, AttributeError):
             pass
 
-    env_local = repo_root / ".env.local"
-    if env_local.is_file() and not env_local.is_symlink():
-        try:
-            for line in env_local.read_text(encoding="utf-8", errors="replace").splitlines():
-                stripped = line.strip()
-                if stripped.startswith("#") or "=" not in stripped:
-                    continue
-                key, val = stripped.split("=", 1)
-                if "WORKSPACE" in key.upper():
-                    for item in val.strip().strip('"').strip("'").split(os.pathsep):
-                        terms.update(_extract_workspace_slugs(item, repo_name))
-        except OSError:
-            pass
+    for env_local in (repo_root / ".env.local", repo_root / "antigravity" / ".env.local"):
+        if env_local.is_file() and not env_local.is_symlink():
+            try:
+                for line in env_local.read_text(encoding="utf-8", errors="replace").splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith("#") or "=" not in stripped:
+                        continue
+                    key, val = stripped.split("=", 1)
+                    if "WORKSPACE" in key.upper():
+                        for item in val.strip().strip('"').strip("'").split(os.pathsep):
+                            terms.update(_extract_workspace_slugs(item, repo_name))
+            except OSError:
+                pass
 
-    mcp_local = repo_root / ".local" / "mcp_config.json"
-    if mcp_local.is_file() and not mcp_local.is_symlink():
-        try:
-            mcp_data = json.loads(mcp_local.read_text(encoding="utf-8"))
-            servers = mcp_data.get("mcpServers", {})
-            if isinstance(servers, dict):
-                for srv in servers.values():
-                    if isinstance(srv, dict):
-                        for arg in srv.get("args", []):
-                            if isinstance(arg, str) and ("/" in arg or "\\" in arg):
-                                terms.update(_extract_workspace_slugs(arg, repo_name))
-        except (OSError, json.JSONDecodeError):
-            pass
+    for mcp_local in (
+        repo_root / ".local" / "mcp_config.json",
+        repo_root / "antigravity" / ".local" / "mcp_config.json",
+    ):
+        if mcp_local.is_file() and not mcp_local.is_symlink():
+            try:
+                mcp_data = json.loads(mcp_local.read_text(encoding="utf-8"))
+                servers = mcp_data.get("mcpServers", {})
+                if isinstance(servers, dict):
+                    for srv in servers.values():
+                        if isinstance(srv, dict):
+                            for arg in srv.get("args", []):
+                                if isinstance(arg, str) and ("/" in arg or "\\" in arg):
+                                    terms.update(_extract_workspace_slugs(arg, repo_name))
+            except (OSError, json.JSONDecodeError):
+                pass
 
     terms.update(_load_privacy_blocklist_entries(repo_root))
     return terms
@@ -1863,7 +1875,8 @@ def _parse_created_issue_number(stdout: str) -> int | None:
 def run_publish(args: argparse.Namespace) -> int:
     """Validate, sanitize, and atomically publish proposals (local 0600 default or gated GitHub Issues)."""
     home = Path(getattr(args, "home", None) or Path.home())
-    repo_root = Path(getattr(args, "repo_root", None) or Path.cwd()).resolve()
+    raw_repo_root = getattr(args, "repo_root", None)
+    repo_root = Path(raw_repo_root if (raw_repo_root is not None and str(raw_repo_root).strip()) else _default_repo_root()).resolve()
     now_utc: datetime.datetime = getattr(args, "now_utc", None) or datetime.datetime.now(datetime.timezone.utc)
     if getattr(args, "state_dir", None):
         state_dir = Path(args.state_dir)
@@ -1881,8 +1894,11 @@ def run_publish(args: argparse.Namespace) -> int:
     try:
         state = load_state(state_dir)
         try:
-            raw_payload = json.loads(Path(args.proposals_file).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+            prop_exists, raw_payload = _load_json_nofollow(Path(args.proposals_file))
+        except (OSError, ValueError, json.JSONDecodeError):
+            sys.stdout.write("held back: schema_validation (invalid_json)\n")
+            return 1
+        if not prop_exists:
             sys.stdout.write("held back: schema_validation (invalid_json)\n")
             return 1
         if not isinstance(raw_payload, dict):
@@ -1985,70 +2001,90 @@ def run_publish(args: argparse.Namespace) -> int:
             save_state_atomic(state_dir, state)
             return 0
 
+        def _persist_quarantine_if_needed() -> None:
+            if rejected_categories:
+                save_state_atomic(state_dir, state)
+
         # github-issue mode
         issue_repo = getattr(args, "issue_repo", None)
         if not isinstance(issue_repo, str) or not ISSUE_REPO_RE.match(issue_repo):
+            _persist_quarantine_if_needed()
             sys.stderr.write("Missing valid --issue-repo <owner>/<repo> for github-issue mode.\n")
             return 1
         label = getattr(args, "label", "enhancement") or "enhancement"
         if not isinstance(label, str) or label.startswith("-"):
+            _persist_quarantine_if_needed()
             sys.stderr.write("Invalid --label value (must not start with '-').\n")
             return 1
         gh_bin = shutil.which("gh")
         if not gh_bin:
+            _persist_quarantine_if_needed()
             sys.stderr.write("gh CLI not found on PATH.\n")
             return 1
 
-        repo_res = subprocess.run(
-            [gh_bin, "repo", "view", issue_repo, "--json", "isPrivate,owner"],
-            capture_output=True,
-            text=True,
-            shell=False,
-            timeout=GH_TIMEOUT_S,
-            check=False,
-        )
-        if repo_res.returncode != 0:
-            sys.stderr.write(f"Failed to inspect repository visibility (exit {repo_res.returncode}).\n")
-            return 1
         try:
-            repo_info = json.loads(repo_res.stdout)
-        except json.JSONDecodeError:
-            sys.stderr.write("Invalid JSON returned from gh repo view.\n")
-            return 1
-        is_private = isinstance(repo_info, dict) and repo_info.get("isPrivate") is True
-        if not is_private:
-            approved_public = bool(getattr(args, "allow_public_repo", False)) and (
-                has_nonempty_blocklist or bool(getattr(args, "confirm_empty_blocklist", False))
+            repo_res = subprocess.run(
+                [gh_bin, "repo", "view", issue_repo, "--json", "isPrivate,owner"],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=GH_TIMEOUT_S,
+                check=False,
             )
-            if not approved_public:
-                if accepted:
-                    _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
-                sys.stdout.write("held back: public_repo_requires_opt_in\n")
-                save_state_atomic(state_dir, state)
-                return 0
+            if repo_res.returncode != 0:
+                _persist_quarantine_if_needed()
+                sys.stderr.write(f"Failed to inspect repository visibility (exit {repo_res.returncode}).\n")
+                return 1
+            try:
+                repo_info = json.loads(repo_res.stdout)
+            except json.JSONDecodeError:
+                _persist_quarantine_if_needed()
+                sys.stderr.write("Invalid JSON returned from gh repo view.\n")
+                return 1
+            is_private = isinstance(repo_info, dict) and repo_info.get("isPrivate") is True
+            if not is_private:
+                approved_public = bool(getattr(args, "allow_public_repo", False)) and (
+                    has_nonempty_blocklist or bool(getattr(args, "confirm_empty_blocklist", False))
+                )
+                if not approved_public:
+                    if accepted:
+                        _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
+                    sys.stdout.write("held back: public_repo_requires_opt_in\n")
+                    save_state_atomic(state_dir, state)
+                    return 0
 
-        label_res = subprocess.run(
-            [gh_bin, "label", "list", "--repo", issue_repo, "--json", "name"],
-            capture_output=True,
-            text=True,
-            shell=False,
-            timeout=GH_TIMEOUT_S,
-            check=False,
-        )
-        if label_res.returncode != 0:
-            sys.stderr.write(f"Failed to list labels (exit {label_res.returncode}).\n")
-            return 1
-        try:
-            label_rows = json.loads(label_res.stdout)
-        except json.JSONDecodeError:
-            sys.stderr.write("Invalid JSON returned from gh label list.\n")
-            return 1
-        existing_labels = {entry.get("name") for entry in label_rows if isinstance(entry, dict)}
-        if label not in existing_labels:
-            sys.stderr.write(f"Required label {label!r} not found in {issue_repo}; refusing to create labels.\n")
-            return 1
+            label_res = subprocess.run(
+                [gh_bin, "label", "list", "--repo", issue_repo, "--limit", "1000", "--json", "name"],
+                capture_output=True,
+                text=True,
+                shell=False,
+                timeout=GH_TIMEOUT_S,
+                check=False,
+            )
+            if label_res.returncode != 0:
+                _persist_quarantine_if_needed()
+                sys.stderr.write(f"Failed to list labels (exit {label_res.returncode}).\n")
+                return 1
+            try:
+                label_rows = json.loads(label_res.stdout)
+            except json.JSONDecodeError:
+                _persist_quarantine_if_needed()
+                sys.stderr.write("Invalid JSON returned from gh label list.\n")
+                return 1
+            if not isinstance(label_rows, list):
+                _persist_quarantine_if_needed()
+                sys.stderr.write("Invalid JSON array returned from gh label list.\n")
+                return 1
+            existing_labels = {entry.get("name") for entry in label_rows if isinstance(entry, dict)}
+            if label not in existing_labels:
+                _persist_quarantine_if_needed()
+                sys.stderr.write(f"Required label {label!r} not found in {issue_repo}; refusing to create labels.\n")
+                return 1
 
-        owner_login, owner_issues = fetch_owner_issues(gh_bin, issue_repo)
+            owner_login, owner_issues = fetch_owner_issues(gh_bin, issue_repo)
+        except Exception:
+            _persist_quarantine_if_needed()
+            raise
         open_audit_count = sum(
             1
             for item in owner_issues
@@ -2278,6 +2314,9 @@ def run_publish(args: argparse.Namespace) -> int:
                     check=False,
                 )
             else:
+                if prev_num is None:
+                    had_failure = True
+                    break
                 res = subprocess.run(
                     [gh_bin, "issue", "comment", str(prev_num), "--repo", issue_repo, "--body-file", "-"],
                     input=body,
@@ -2320,6 +2359,10 @@ def run_publish(args: argparse.Namespace) -> int:
             else:
                 created_num = prev_num
                 new_comments = prev_comments + 1
+                if existing_issue is not None:
+                    existing_issue["comments"] = new_comments
+                    existing_issue["last_comment_at_iso"] = _format_iso_utc(now_utc)
+                    existing_issue["last_session_count"] = int(proposal.get("distinct_root_sessions", 0))
             state["fingerprints"][repo_fp_key] = {
                 "issue_number": created_num,
                 "state": "open",
@@ -2356,6 +2399,7 @@ def build_parser() -> argparse.ArgumentParser:
     scan_p = subparsers.add_parser("scan", help="Run read-only Stage 1 transcript scan.")
     scan_p.add_argument("--brain-dir", type=Path, action="append", help="Explicit absolute brain directory (repeatable).")
     scan_p.add_argument("--state-dir", type=Path, help="Override state directory path.")
+    scan_p.add_argument("--repo-root", type=Path, help="Override agent-config repository root path.")
     scan_p.add_argument("--days", type=int, default=30, help="Rolling window in days (default: 30).")
     scan_p.add_argument("--min-age-minutes", type=int, default=15, help="Skip active sessions modified within N minutes.")
     scan_p.add_argument("--max-flagged-sessions", type=int, default=10, help="Max flagged sessions passed to Stage 2.")
@@ -2363,6 +2407,7 @@ def build_parser() -> argparse.ArgumentParser:
     pub_p = subparsers.add_parser("publish", help="Validate, sanitize, and publish staged proposals.")
     pub_p.add_argument("--proposals-file", type=Path, required=True, help="Path to staged-proposals.json.")
     pub_p.add_argument("--state-dir", type=Path, help="Override state directory path.")
+    pub_p.add_argument("--repo-root", type=Path, help="Override agent-config repository root path.")
     pub_p.add_argument("--publish-mode", choices=("local", "github-issue"), default="local", help="Publishing target.")
     pub_p.add_argument("--issue-repo", type=str, help="Target <owner>/<repo> for github-issue mode.")
     pub_p.add_argument("--allow-public-repo", action="store_true", help="Allow publishing to a public repository.")
