@@ -149,7 +149,7 @@ check_prereqs() {
             echo "[INFO] agy binary not found in PATH or ~/.gemini/antigravity-cli/bin/"
         fi
     else
-        echo "[OK] agy detected: $(agy --version 2>/dev/null || echo 'available')"
+        echo "[OK] agy detected: $(command -v agy)"
     fi
 
     if [ "$missing" -ne 0 ]; then

@@ -114,7 +114,7 @@ Root `../setup.sh` resolves active harnesses in order: `--harnesses <list>` > `A
 ../setup.sh --harnesses antigravity,codex # Override active harnesses for this run
 ./setup.sh --plugins                      # Install/update optional third-party plugins in ~/.gemini/config/plugins/
 ./setup.sh --validate                     # Validate JSON, command(...) permissions, scripts & bash -n
-./tests/run_tests.sh                      # Run full suite (exclude agy from PATH when run by an agent)
+./tests/run_tests.sh                      # Run full suite (live agy tests opt-in via RUN_LIVE_AGY_TESTS=1)
 python3 ~/.gemini/config/skills/retro/scripts/analyze_usage.py --days 7 --format markdown  # Offline token/cache audit
 ```
 

@@ -17,5 +17,5 @@ Repo-local steering rules for this Antigravity CLI configuration repository.
 Before concluding any change in this repository, verify:
 - `./setup.sh --validate` (valid JSON, `^command\(.+\)$` rules, executable scripts with clean `bash -n`)
 - `bash -n` and `shellcheck` on any modified shell scripts
-- `python3 -m unittest discover -s ../tests -v` and `./tests/run_tests.sh` (run with `PATH` excluding `agy` per `shared/AGENTS.md`; live `agy plugin validate --strict` and `agy agents` checks are run by the maintainer)
+- `python3 -m unittest discover -s ../tests -v` and `./tests/run_tests.sh` (live `agy` checks are opt-in via `RUN_LIVE_AGY_TESTS=1` for the maintainer)
 - `git diff` secret/privacy scan and doc-sync check across `README.md` and [docs/](docs/architecture-and-safety.md)
