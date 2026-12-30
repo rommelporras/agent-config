@@ -68,6 +68,7 @@ Human-facing lifecycle reference for the **21 installed Antigravity skills** (`6
 |---|---|---|
 | `/learn` *(built-in)* | Explicit `/learn` | Capture a single session correction immediately as a reviewable rule or skill diff. |
 | [retro](../skills/retro/SKILL.md) | Auto / `/retro` | Propose-only audit of session transcripts, cache/token waste, permissions, and rule bloat (includes `prose-ablation.md`). |
+| [learn-brain-sweep](../../.agents/skills/learn-brain-sweep/SKILL.md) | Explicit `/learn-brain-sweep` *(repo-local)* | Cross-surface transcript sweep writing a sanitized `0600` local digest (default) or opt-in private-repo Issues; zero external-repo token cost. |
 | [correct](../../shared/skills/correct/SKILL.md) | Explicit `/correct` | Mine a **target repository** for repeated agent mistakes and prevent them via architecture, types/lints/CI, tests, then docs. |
 
 ---
@@ -84,7 +85,7 @@ Human-facing lifecycle reference for the **21 installed Antigravity skills** (`6
 | Code comments vs. rule bloat | `no-comments` for source comments & suppressions | `retro` (with `prose-ablation.md`) for agent-facing Markdown rules and docs |
 | Human docs vs. code/rules | `humanizer` for human-facing Markdown guides, READMEs, and prose | `no-comments` (source comments) or `retro` / `prose-ablation.md` (agent rules & skills) |
 | Commit vs. PR/Release | `commit` for local commits only | `ship` to push `feature/*`, open/merge PRs, or cut releases |
-| Single fix vs. session vs. repo | `/learn` for 1 correction | `retro` for harness/session telemetry; `correct` to harden a target repo structurally |
+| Single fix vs. session vs. repo | `/learn` for 1 correction | `retro` for single-session telemetry; `/learn-brain-sweep` for batch cross-surface sweeps; `correct` to harden a target repo structurally |
 | Single thread vs. multi-agent | `Orchestrator` for connected multi-file work | `/boost` (1 deep bug), `/run-workflow` (uniform fan-out), `/swarm` (parallel tracks) |
 
 ---
@@ -118,6 +119,7 @@ Human-facing lifecycle reference for the **21 installed Antigravity skills** (`6
 # Improve
 /learn
 /retro audit this session's transcript for cache waste and rule bloat.
+/learn-brain-sweep
 /correct find the mistakes agents keep repeating in this repo and enforce each in code/lint/CI.
 ```
 

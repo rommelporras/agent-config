@@ -68,6 +68,7 @@ Skills are linked individually (never as a whole-directory symlink) so project-l
 **Harness-specific extras:**
 - *Antigravity (`antigravity/skills/`)*: `commit`, `design-spec`, `in-your-own-words`, `milestone-signoff`, `react-vite-ts`, `retro`
 - *Claude Code (`claude/skills/`)*: `commit`, `push`, `explain-code`
+- *Repo-local (`.agents/skills/`)*: `ship`, `learn-brain-sweep` (explicit-only cross-surface transcript sweep; zero external-repo token overhead)
 
 ## Security & Safety
 

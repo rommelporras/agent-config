@@ -55,6 +55,7 @@ For lifecycle order, `"use X, not Y"` tie-breakers, and copy-paste example promp
 | `handoff` (`/handoff`) | Before switching agents/harnesses or quota pause | Writes concise repo-root `HANDOFF.md` (< 60 lines), syncs checklists & outputs 1-line mode-aware resume prompt. |
 | `ship` (`/ship`) | Landing `feature/*` or releasing on `main` | Pushes `feature/*`, creates/merges PR on green CI, or bumps SemVer, `CHANGELOG.md`, tag & GitHub Release. |
 | `/learn` | Right after a single correction | Interactive AGY command creating a propose-only rule/skill diff (`learning_proposal.md`). |
+| `/learn-brain-sweep` *(repo-local)* | Periodic cross-surface sweep in `agent-config` | Explicit-only 4-stage sweep (`scan` -> 2A -> blind 2V -> `publish`); defaults to `0600` local digest, supports opt-in private backlog repo. [Skill](../../.agents/skills/learn-brain-sweep/SKILL.md) |
 | `retro` skill | End of a friction-heavy session / weekly | Propose-only audit of `transcript.jsonl` (`analyze_usage.py`), permissions, planner routing, and rule bloat (`prose-ablation.md`). |
 | `correct` (`/correct`) | Recurring mistakes inside a target repository | Mines git/review history and prevents mistake classes via architecture, types/lints/CI, tests, then docs. [Skill](../../shared/skills/correct/SKILL.md) |
 | `/ponytail` (`lite\|full\|ultra`) *(optional `ponytail` plugin)* | Everyday implementation | Keeps diffs minimal (`full` default); `ultra` pushes back on bloat. |
