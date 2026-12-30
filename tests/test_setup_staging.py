@@ -60,3 +60,17 @@ class SetupStagingTests(InstallerFixture):
         self.assertEqual(agents.readlink(), original)
         self.assertEqual(set(original.iterdir()), {preserved})
         self.assertEqual(preserved.read_text(), "local role\n")
+
+    def test_symlinked_home_rollback_cleans_stage_record(self):
+        link_home = self.checkout.parent / "link-home"
+        link_home.symlink_to(self.home, target_is_directory=True)
+        rules = self.checkout / "antigravity/.agents/rules"
+        destination = rules / "shared-standards.md"
+        destination.write_text("previous rule\n")
+        before_names = set(rules.iterdir())
+
+        backup = self.interrupt_publication(destination, env_overrides={"HOME": str(link_home)})
+        self.assert_success("--rollback", backup, env_overrides={"HOME": str(link_home)})
+
+        self.assertEqual(destination.read_text(), "previous rule\n")
+        self.assertEqual(set(rules.iterdir()), before_names)

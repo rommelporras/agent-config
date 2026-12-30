@@ -58,7 +58,9 @@ class InstallerFixture(unittest.TestCase):
         for filename in ("global-hooks.json", "mcp_config.json"):
             (antigravity / ".local" / filename).write_text("{}\n")
         for name in ("commit", "milestone-signoff", "react-vite-ts", "retro", "in-your-own-words"):
-            (antigravity / "skills" / name).mkdir(parents=True)
+            skill_dir = antigravity / "skills" / name
+            skill_dir.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text(f"---\nname: {name}\ndescription: fixture\n---\n")
         shutil.copytree(
             REPO_ROOT / "antigravity/skills/design-spec",
             antigravity / "skills/design-spec",

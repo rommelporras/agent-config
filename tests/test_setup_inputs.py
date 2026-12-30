@@ -91,3 +91,32 @@ class SetupInputTests(InstallerFixture):
         self.assertEqual(mat.returncode, 0, mat.stdout + mat.stderr)
         self.assertEqual(list(self.home.iterdir()), [])
         self.assertTrue((self.checkout / "antigravity/.local/mcp_config.json").is_file())
+
+    def test_antigravity_setup_dry_run_blocked_inside_monorepo(self):
+        shutil.copytree(REPO_ROOT / "antigravity", self.checkout / "antigravity", dirs_exist_ok=True)
+        agy_setup = self.checkout / "antigravity/setup.sh"
+        env = {"HOME": str(self.home), "PATH": "/usr/local/bin:/usr/bin:/bin"}
+
+        blocked_dry = subprocess.run(
+            [agy_setup, "--dry-run"], cwd=agy_setup.parent, env=env, text=True, capture_output=True, timeout=15
+        )
+        self.assertNotEqual(blocked_dry.returncode, 0)
+        self.assertIn("run ../setup.sh", blocked_dry.stderr)
+
+        mat_dry = subprocess.run(
+            [agy_setup, "--dry-run", "--materialize-only"],
+            cwd=agy_setup.parent, env=env, text=True, capture_output=True, timeout=15,
+        )
+        self.assertEqual(mat_dry.returncode, 0, mat_dry.stdout + mat_dry.stderr)
+
+    def test_forbidden_paths_env_does_not_expand_globs(self):
+        # Create a sibling dir whose name would match '*' if unquoted word-splitting globbed.
+        gemini_dir = self.home / ".gemini"
+        gemini_dir.mkdir()
+        (self.checkout / "codex_like").mkdir(exist_ok=True)
+        # Passing a glob pattern matching everything in checkout must NOT forbid ~/.gemini unless literally matching.
+        res = self.run_setup(
+            "--dry-run",
+            env_overrides={"AGENT_CONFIG_FORBIDDEN_PATHS": str(self.home / ".gem*")},
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

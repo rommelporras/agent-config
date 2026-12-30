@@ -142,8 +142,9 @@ check_not_forbidden() {
   esac
   if [ -n "${AGENT_CONFIG_FORBIDDEN_PATHS:-}" ]; then
     local extra_item extra_rp
-    local IFS=':'
-    for extra_item in ${AGENT_CONFIG_FORBIDDEN_PATHS}; do
+    local -a extra_items=()
+    IFS=':' read -r -a extra_items <<< "${AGENT_CONFIG_FORBIDDEN_PATHS}"
+    for extra_item in "${extra_items[@]}"; do
       [ -n "${extra_item}" ] || continue
       extra_rp="$(readlink -m "${extra_item}" 2>/dev/null || true)"
       if [ -n "${extra_rp}" ] && { [ "${rp}" = "${extra_rp}" ] || [[ "${rp}" == "${extra_rp}/"* ]]; }; then
@@ -161,7 +162,12 @@ parse_harness_list() {
   normalized="$(printf '%s' "${raw}" | tr ',' ' ')"
   local has_agy=false has_codex=false has_claude=false
   local token
-  for token in ${normalized}; do
+  local -a tokens=()
+  set -f
+  IFS=$' \t' read -r -a tokens <<< "${normalized}"
+  set +f
+  for token in "${tokens[@]}"; do
+    [ -n "${token}" ] || continue
     case "${token}" in
       antigravity) has_agy=true ;;
       codex) has_codex=true ;;
@@ -291,6 +297,7 @@ init_managed_paths() {
   RETIRED_COPIES=()
 
   local -a shared_skills=()
+  local -a agy_skills=()
   local skill_dir skill_name
   local prev_nullglob=false
   if shopt -q nullglob; then
@@ -299,6 +306,9 @@ init_managed_paths() {
   shopt -s nullglob
   for skill_dir in "${REPO_ROOT}/shared/skills"/*/; do
     shared_skills+=("${skill_dir%/}")
+  done
+  for skill_dir in "${REPO_ROOT}/antigravity/skills"/*/; do
+    agy_skills+=("${skill_dir%/}")
   done
   local -a claude_skills=()
   for skill_dir in "${REPO_ROOT}/claude/skills"/*/; do
@@ -317,15 +327,19 @@ init_managed_paths() {
     SYMLINK_PAIRS+=(
       "${REPO_ROOT}/antigravity/.agents/agents|${HOME}/.gemini/config/agents"
       "${REPO_ROOT}/antigravity/.agents/rules|${HOME}/.gemini/config/rules"
-      "${REPO_ROOT}/antigravity/skills/commit|${AGY_SKILLS_PARENT}/commit"
-      "${REPO_ROOT}/antigravity/skills/design-spec|${AGY_SKILLS_PARENT}/design-spec"
-      "${REPO_ROOT}/antigravity/skills/milestone-signoff|${AGY_SKILLS_PARENT}/milestone-signoff"
-      "${REPO_ROOT}/antigravity/skills/react-vite-ts|${AGY_SKILLS_PARENT}/react-vite-ts"
-      "${REPO_ROOT}/antigravity/skills/retro|${AGY_SKILLS_PARENT}/retro"
-      "${REPO_ROOT}/antigravity/skills/in-your-own-words|${AGY_SKILLS_PARENT}/in-your-own-words"
     )
+    local -A seen_agy_skills=()
+    for skill_dir in "${agy_skills[@]}"; do
+      skill_name="$(basename "${skill_dir}")"
+      seen_agy_skills["${skill_name}"]=1
+      SYMLINK_PAIRS+=("${skill_dir}|${AGY_SKILLS_PARENT}/${skill_name}")
+    done
     for skill_dir in "${shared_skills[@]}"; do
       skill_name="$(basename "${skill_dir}")"
+      if [ -n "${seen_agy_skills[${skill_name}]+isset}" ]; then
+        echo "[ABORT] Skill name collision between antigravity/skills and shared/skills: ${skill_name}" >&2
+        exit 1
+      fi
       SYMLINK_PAIRS+=("${skill_dir}|${AGY_SKILLS_PARENT}/${skill_name}")
     done
 
@@ -621,24 +635,6 @@ is_allowed_rollback_dest() {
   esac
 }
 
-check_ancestors_no_symlinks() {
-  local dest="$1"
-  local cur next
-  cur="$(dirname "${dest}")"
-  while [ "${cur}" != "${USER_HOME_PATH}" ] && [ "${cur}" != "${REPO_ROOT}" ] && [ "${cur}" != "/" ] && [ "${cur}" != "." ]; do
-    if [ -L "${cur}" ]; then
-      echo "[ERROR] Refusing rollback through symlinked ancestor: ${cur}" >&2
-      return 1
-    fi
-    next="$(dirname "${cur}")"
-    if [ "${next}" = "${cur}" ]; then
-      break
-    fi
-    cur="${next}"
-  done
-  return 0
-}
-
 publish_rollback_progress() {
   local destination="$1"
   local progress_temp
@@ -680,7 +676,9 @@ clean_staging() (
   if [ ! -e "${bdir}/stage" ] && [ ! -L "${bdir}/stage" ]; then
     return 0
   fi
-  if [ "${bdir%/*}" != "${BACKUP_ROOT}" ] || [ ! -f "${bdir}/stage" ] || [ -L "${bdir}/stage" ]; then
+  local canon_bdir_parent
+  canon_bdir_parent="$(readlink -m -- "${bdir%/*}" 2>/dev/null || true)"
+  if [ "${canon_bdir_parent}" != "${USER_HOME_PATH}/.agent-config-backup" ] || [ ! -f "${bdir}/stage" ] || [ -L "${bdir}/stage" ]; then
     echo "[ERROR] Invalid staging record: ${bdir}/stage" >&2
     return 1
   fi
@@ -1212,7 +1210,7 @@ for pair in "${SYMLINK_PAIRS[@]}"; do
     exit 1
   fi
   case "${src}" in
-    "${REPO_ROOT}/codex/skills/"*|"${REPO_ROOT}/shared/skills/"*|"${REPO_ROOT}/claude/skills/"*)
+    "${REPO_ROOT}/codex/skills/"*|"${REPO_ROOT}/shared/skills/"*|"${REPO_ROOT}/antigravity/skills/"*|"${REPO_ROOT}/claude/skills/"*)
       if [ ! -d "${src}" ] || [ ! -f "${src}/SKILL.md" ]; then
         echo "[ABORT] Invalid skill directory (missing SKILL.md): ${src}" >&2
         exit 1
@@ -1546,14 +1544,14 @@ if [ "${HARNESS_ANTIGRAVITY}" = true ]; then
   if [ "${SKILLS_PARENT_STATUS}" = "WRONG_SYMLINK" ]; then
     relocate_existing "${AGY_SKILLS_PARENT}"
   fi
+  if [ ! -d "${HOME}/.gemini/config" ]; then
+    printf 'CREATED_DIR\t%s\t\tparent\n' "${HOME}/.gemini/config" >> "${MANIFEST}"
+    mkdir -p "${HOME}/.gemini/config"
+  fi
   if [ ! -d "${AGY_SKILLS_PARENT}" ]; then
     printf 'CREATED_DIR\t%s\t\tskills-parent\n' "${AGY_SKILLS_PARENT}" >> "${MANIFEST}"
     mkdir -p "${AGY_SKILLS_PARENT}"
     echo "[MKDIR] ${AGY_SKILLS_PARENT}"
-  fi
-  if [ ! -d "${HOME}/.gemini/config" ]; then
-    printf 'CREATED_DIR\t%s\t\tparent\n' "${HOME}/.gemini/config" >> "${MANIFEST}"
-    mkdir -p "${HOME}/.gemini/config"
   fi
 fi
 
