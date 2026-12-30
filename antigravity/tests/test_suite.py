@@ -1836,9 +1836,14 @@ class TestSetupAndZeroPollution(unittest.TestCase):
             self.assertTrue(bool(py_path.stat().st_mode & stat.S_IXUSR), f"Not executable: {py_rel}")
 
         setup = str(PROJECT_ROOT / "setup.sh")
-        for flag in ("--help", "--dry-run", "--validate"):
+        for flag in ("--help", "--validate"):
             res = subprocess.run([setup, flag], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"setup.sh {flag} failed:\n{res.stdout}\n{res.stderr}")
+        mat_dry = subprocess.run([setup, "--dry-run", "--materialize-only"], capture_output=True, text=True)
+        self.assertEqual(mat_dry.returncode, 0, f"setup.sh --dry-run --materialize-only failed:\n{mat_dry.stdout}\n{mat_dry.stderr}")
+        bare_dry = subprocess.run([setup, "--dry-run"], capture_output=True, text=True)
+        self.assertNotEqual(bare_dry.returncode, 0)
+        self.assertIn("run ../setup.sh", bare_dry.stderr)
         empty_wd = subprocess.run([setup, "--work-dir="], capture_output=True, text=True)
         self.assertNotEqual(empty_wd.returncode, 0)
 

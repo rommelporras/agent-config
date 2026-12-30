@@ -347,3 +347,54 @@ class HarnessLifecycleTests(InstallerFixture):
         self.assertEqual(len(list((self.home / ".claude/skills").iterdir())), 18)
         self.assert_success("--rollback", self.get_backup())
         self.assertFalse((self.home / ".claude").exists())
+
+    def test_glob_characters_in_harnesses_are_rejected(self):
+        local_dir = self.checkout / ".local"
+        local_dir.mkdir(exist_ok=True)
+        for args, env_ovr, file_text in [
+            (["--dry-run", "--harnesses", "c*"], None, None),
+            (["--dry-run", "--harnesses", "a*"], None, None),
+            (["--dry-run", "--harnesses", "antigravity\nbogus"], None, None),
+            (["--dry-run"], {"ACTIVE_HARNESSES": "c*"}, None),
+            (["--dry-run"], {"ACTIVE_HARNESSES": "antigravity\nbogus"}, None),
+            (["--dry-run"], None, 'ACTIVE_HARNESSES="c*"\n'),
+        ]:
+            env_file = local_dir / "harnesses.env"
+            if file_text is not None:
+                env_file.write_text(file_text, encoding="utf-8")
+            elif env_file.exists():
+                env_file.unlink()
+            with self.subTest(args=args, env=env_ovr, file_text=file_text):
+                res = self.run_setup(*args, env_overrides=env_ovr)
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_fresh_home_agy_rollback_removes_gemini_config_dir(self):
+        self.assert_success()
+        backup = self.get_backup()
+        manifest_text = (backup / "manifest.tsv").read_text(encoding="utf-8")
+        config_line = f"CREATED_DIR\t{self.home / '.gemini/config'}\t"
+        skills_line = f"CREATED_DIR\t{self.home / '.gemini/config/skills'}\t"
+        self.assertIn(config_line, manifest_text)
+        self.assertIn(skills_line, manifest_text)
+        self.assertLess(manifest_text.index(config_line), manifest_text.index(skills_line))
+
+        self.assert_success("--rollback", backup)
+        self.assertFalse((self.home / ".gemini/config").exists())
+
+    def test_agy_skills_discovered_dynamically_and_collision_rejected(self):
+        extra_skill = self.checkout / "antigravity/skills/custom-extra"
+        extra_skill.mkdir(parents=True)
+        (extra_skill / "SKILL.md").write_text("---\nname: custom-extra\ndescription: extra skill\n---\n")
+
+        self.assert_success()
+        linked = self.home / ".gemini/config/skills/custom-extra"
+        self.assertTrue(linked.is_symlink())
+        self.assertEqual(linked.resolve(strict=True), extra_skill.resolve(strict=True))
+
+        colliding_skill = self.checkout / "antigravity/skills/ship"
+        colliding_skill.mkdir(parents=True)
+        (colliding_skill / "SKILL.md").write_text("---\nname: ship\ndescription: colliding skill\n---\n")
+        res = self.run_setup("--dry-run")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("collision", res.stderr.lower())
