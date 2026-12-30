@@ -68,6 +68,7 @@ Skills are linked individually (never as a whole-directory symlink) so project-l
 **Harness-specific extras:**
 - *Antigravity (`antigravity/skills/`)*: `commit`, `design-spec`, `in-your-own-words`, `milestone-signoff`, `react-vite-ts`, `retro`
 - *Claude Code (`claude/skills/`)*: `commit`, `push`, `explain-code`
+- *Repo-local (`.agents/skills/`)*: `ship`, `learn-brain-sweep` (explicit-only cross-surface transcript sweep; zero external-repo token overhead)
 
 ## Security & Safety
 
@@ -84,6 +85,8 @@ shellcheck -S warning setup.sh antigravity/setup.sh claude/hooks/*.sh claude/sta
 python3 -m unittest discover -s tests -v
 ./antigravity/tests/run_tests.sh
 ```
+
+`./antigravity/tests/run_tests.sh` also enforces dual deployed always-on rule budgets (`< 3,300` est. tokens global / `< 4,000` est. tokens combined, including the `128`-byte generated header from `setup.sh`), validates frontmatter across root `.agents/skills/`, and checks links, fences, and privacy across root `.agents/skills/` and `docs/`.
 
 Note: AI agents running inside this repo must follow the `agy` CLI restriction in [shared/AGENTS.md](shared/AGENTS.md#5-security-privacy-cloud--git-operating-instructions) and run checks with `agy` excluded from `PATH`.
 

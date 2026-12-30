@@ -18,7 +18,9 @@ Antigravity 2.0 and `agy` CLI share `~/.gemini/config/` and conversation transcr
 | **Custom ANSI `statusline/statusline.sh`** | Not supported | Supported |
 | **Headless `-p`, `agy plugin validate --strict`, `agy agents`** | Not supported (`./tests/run_tests.sh` runs with `agy` checks skipped) | Supported |
 
-> **WSL Scope Note**: When opening a WSL Ubuntu workspace in Antigravity 2.0, permission rules are evaluated from the **`This Computer`** tab (not `Remote`). For Windows Desktop + WSL CLI setups, verify `~/.gemini/config/` discovery on both surfaces before assuming they share the same home directory.
+> **WSL Scope Note**: When opening a WSL Ubuntu workspace in Antigravity 2.0, permission rules are evaluated from the **`This Computer`** tab (not `Remote`). Windows Desktop and WSL CLI maintain separate `$HOME` directories and separate `brain/` roots; verify `~/.gemini/config/` discovery on both surfaces before assuming they share transcripts.
+>
+> **Unattended `/learn-brain-sweep` Automation**: Use a local-only `sidecar.json` set to **`New conversation each run`** and **`Pro`** with explicit absolute paths (never `~` or middle globs). `--publish-mode local` needs zero network or unsandboxed grants; opt-in `--publish-mode github-issue` for a private backlog repo requires a tightly scoped `unsandboxed(python3 <abs-repo>/.agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py publish ...)` rule because sandboxed `gh` cannot access `~/.config/gh` or subprocess HTTPS.
 
 ---
 

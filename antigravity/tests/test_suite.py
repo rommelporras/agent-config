@@ -1,5 +1,6 @@
 """Behavioral test suite for the lean Orchestrator-first Antigravity CLI configuration."""
 
+import datetime
 import getpass
 import json
 import os
@@ -21,7 +22,30 @@ PROJECT_ROOT = Path(os.environ.get("ANTIGRAVITY_CONFIG_ROOT", str(Path(__file__)
 MONOREPO_ROOT = PROJECT_ROOT.parent
 
 MAX_RULE_FILE_BYTES = 24000
+DEFAULT_MAX_GLOBAL_RULE_TOKENS = 3300
+DEFAULT_MAX_COMBINED_RULE_TOKENS = 4000
+HARD_MAX_GLOBAL_RULE_TOKENS = 3700
+HARD_MAX_COMBINED_RULE_TOKENS = 4500
+MAX_GLOBAL_RULE_TOKENS = 3300
 MAX_COMBINED_RULE_TOKENS = 4000
+MAX_OVERRIDE_DAYS = 90
+
+OVERRIDE_COMMENT_RE = re.compile(r"<!--\s*rule-budget-override:\s*(.*?)\s*-->", re.DOTALL)
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+PR_REF_RE = re.compile(r"^(?:PR )?#[1-9]\d*$")
+ALLOWED_OVERRIDE_KEYS = frozenset(
+    {
+        "approved_global_cap",
+        "approved_combined_cap",
+        "ablation_audit_ref",
+        "rejected_alternatives",
+        "approved_by_human_pr",
+        "approved_on",
+        "expires_on",
+    }
+)
+REQUIRED_REJECTED_ALTERNATIVES = ("mechanical_check", "on_demand_skill", "model_decision_rule")
+PLACEHOLDER_VALUES = {"tbd", "todo", "n/a", "na", "none", "placeholder"}
 
 SETTINGS_SCHEMA = {
     "type": "object",
@@ -141,6 +165,7 @@ SKILL_FRONTMATTER_SCHEMA = {
     "properties": {
         "name": {"type": "string", "pattern": r"^[a-z0-9-]+$"},
         "description": {"type": "string", "minLength": 10},
+        "disable-model-invocation": {"type": "boolean"},
     },
     "additionalProperties": True,
 }
@@ -167,6 +192,220 @@ def parse_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str]:
 def estimate_tokens(text: str) -> int:
     """Estimate token count via a conservative heuristic (~4 chars/token or ~1.33 words/token; not a deployment tokenizer)."""
     return max(len(text) // 4, int(len(text.split()) * 1.33))
+
+
+def extract_rendered_shared_header(setup_sh_path: Path) -> str:
+    """Extract the exact generated header emitted by `render_shared_rule()` in root `setup.sh`."""
+    script_text = setup_sh_path.read_text(encoding="utf-8")
+    match = re.search(
+        r"render_shared_rule\(\)\s*\{\s*cat\s+<<\s+'EOF'\n(.*?)\nEOF\n",
+        script_text,
+        re.DOTALL,
+    )
+    if not match:
+        raise AssertionError(f"Could not locate render_shared_rule() heredoc in {setup_sh_path}")
+    return match.group(1) + "\n"
+
+
+def collect_always_on_rule_texts(monorepo_root: Path, project_root: Path) -> Tuple[str, str]:
+    """Collect deployed global and repo-combined always-on rule text, counting shared standards once."""
+    shared_header = extract_rendered_shared_header(monorepo_root / "setup.sh")
+    shared_agents_text = (monorepo_root / "shared" / "AGENTS.md").read_text(encoding="utf-8")
+    global_parts: List[str] = [shared_header + shared_agents_text]
+
+    rules_dir = project_root / ".agents" / "rules"
+    if rules_dir.is_dir():
+        for rule_file in sorted(rules_dir.glob("*.md")):
+            # Skip generated copy so shared/AGENTS.md is never double-counted.
+            if rule_file.name == "shared-standards.md":
+                continue
+            rule_text = rule_file.read_text(encoding="utf-8")
+            frontmatter, _ = parse_frontmatter(rule_text)
+            if isinstance(frontmatter, dict) and frontmatter.get("trigger") == "always_on":
+                global_parts.append(rule_text)
+
+    combined_parts: List[str] = list(global_parts)
+    for local_rule in (
+        project_root / "AGENTS.md",
+        project_root / "GEMINI.md",
+        monorepo_root / "AGENTS.md",
+        monorepo_root / "GEMINI.md",
+    ):
+        if local_rule.is_file():
+            combined_parts.append(local_rule.read_text(encoding="utf-8"))
+
+    global_text = "\n".join(part + "\n" if not part.endswith("\n") else part for part in global_parts)
+    combined_text = "\n".join(part + "\n" if not part.endswith("\n") else part for part in combined_parts)
+    return global_text, combined_text
+
+
+def validate_rule_budget_override(
+    architecture_text: str,
+    global_cap: int,
+    combined_cap: int,
+    today_utc: datetime.date,
+) -> None:
+    """Enforce hard ceilings and two-file 90-day lockstep override approval for rule budgets."""
+    if global_cap > HARD_MAX_GLOBAL_RULE_TOKENS:
+        raise AssertionError(
+            f"Global rule cap {global_cap} exceeds hard ceiling {HARD_MAX_GLOBAL_RULE_TOKENS}"
+        )
+    if combined_cap > HARD_MAX_COMBINED_RULE_TOKENS:
+        raise AssertionError(
+            f"Combined rule cap {combined_cap} exceeds hard ceiling {HARD_MAX_COMBINED_RULE_TOKENS}"
+        )
+    if global_cap <= DEFAULT_MAX_GLOBAL_RULE_TOKENS and combined_cap <= DEFAULT_MAX_COMBINED_RULE_TOKENS:
+        return
+
+    matches = OVERRIDE_COMMENT_RE.findall(architecture_text)
+    if len(matches) != 1:
+        raise AssertionError(
+            f"Expected exactly 1 rule-budget-override comment when exceeding default caps, found {len(matches)}"
+        )
+
+    try:
+        payload = json.loads(matches[0])
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"Invalid JSON in rule-budget-override comment: {exc}") from exc
+
+    if not isinstance(payload, dict):
+        raise AssertionError("rule-budget-override payload must be a JSON object")
+
+    unknown_keys = sorted(set(payload.keys()) - ALLOWED_OVERRIDE_KEYS)
+    if unknown_keys:
+        raise AssertionError(f"Unknown keys in rule-budget-override payload: {unknown_keys}")
+
+    approved_global = payload.get("approved_global_cap")
+    approved_combined = payload.get("approved_combined_cap")
+    if isinstance(approved_global, bool) or not isinstance(approved_global, int) or approved_global != global_cap:
+        raise AssertionError(f"approved_global_cap ({approved_global!r}) does not match {global_cap}")
+    if isinstance(approved_combined, bool) or not isinstance(approved_combined, int) or approved_combined != combined_cap:
+        raise AssertionError(f"approved_combined_cap ({approved_combined!r}) does not match {combined_cap}")
+
+    for ref_key in ("ablation_audit_ref", "approved_by_human_pr"):
+        ref_val = payload.get(ref_key)
+        if not isinstance(ref_val, str) or not PR_REF_RE.match(ref_val.strip()):
+            raise AssertionError(f"Invalid {ref_key}: {ref_val!r} (expected 'PR #<int>' or '#<int>')")
+
+    rejected = payload.get("rejected_alternatives")
+    if not isinstance(rejected, dict):
+        raise AssertionError("rejected_alternatives must be an object")
+    for alt_key in REQUIRED_REJECTED_ALTERNATIVES:
+        alt_val = rejected.get(alt_key)
+        if not isinstance(alt_val, str):
+            raise AssertionError(f"Missing rejected_alternatives.{alt_key}")
+        stripped = alt_val.strip()
+        compact = "".join(stripped.split())
+        words = set(re.findall(r"[a-z0-9/]+", stripped.lower()))
+        if (
+            stripped.lower() in PLACEHOLDER_VALUES
+            or not words
+            or words.issubset(PLACEHOLDER_VALUES)
+            or len(compact) < 20
+            or len(set(compact.lower())) < 3
+        ):
+            raise AssertionError(
+                f"rejected_alternatives.{alt_key} must be a substantive non-placeholder explanation (>= 20 chars)"
+            )
+
+    parsed_dates: Dict[str, datetime.date] = {}
+    for date_key in ("approved_on", "expires_on"):
+        raw_date = payload.get(date_key)
+        if not isinstance(raw_date, str) or not ISO_DATE_RE.match(raw_date):
+            raise AssertionError(f"Invalid ISO date {date_key}: {raw_date!r} (expected YYYY-MM-DD)")
+        try:
+            parsed_dates[date_key] = datetime.date.fromisoformat(raw_date)
+        except ValueError as exc:
+            raise AssertionError(f"Invalid ISO date in rule-budget-override: {exc}") from exc
+    approved_on = parsed_dates["approved_on"]
+    expires_on = parsed_dates["expires_on"]
+
+    if expires_on < approved_on:
+        raise AssertionError(f"expires_on ({expires_on}) precedes approved_on ({approved_on})")
+    if expires_on > approved_on + datetime.timedelta(days=MAX_OVERRIDE_DAYS):
+        raise AssertionError(
+            f"expires_on ({expires_on}) exceeds {MAX_OVERRIDE_DAYS}-day limit from {approved_on}"
+        )
+    if approved_on > today_utc:
+        raise AssertionError(f"approved_on ({approved_on}) is in the future (today UTC: {today_utc})")
+    if today_utc > expires_on:
+        raise AssertionError(f"rule-budget-override expired on {expires_on} (today UTC: {today_utc})")
+
+
+def validate_skill_file(skill_name: str, skill_path: Path, monorepo_root: Path) -> None:
+    """Validate skill file confinement, size, YAML frontmatter schema, name match, and minimum body length."""
+    resolved_root = monorepo_root.resolve()
+    try:
+        skill_path.resolve().relative_to(resolved_root)
+    except ValueError as exc:
+        raise AssertionError(f"Skill file escapes repository root: {skill_path}") from exc
+    size = skill_path.stat().st_size
+    if size > 15000:
+        raise AssertionError(f"Skill file exceeds 15,000 bytes ({size}): {skill_path}")
+    frontmatter, body = parse_frontmatter(skill_path.read_text(encoding="utf-8"))
+    if frontmatter is None:
+        raise AssertionError(f"Missing frontmatter in {skill_path}")
+    jsonschema.validate(instance=frontmatter, schema=SKILL_FRONTMATTER_SCHEMA)
+    if frontmatter["name"] != skill_name:
+        raise AssertionError(f"Skill frontmatter name {frontmatter['name']!r} != dir {skill_name!r} in {skill_path}")
+    min_body = 50 if skill_name == "in-your-own-words" else 100
+    if len(body.strip()) <= min_body:
+        raise AssertionError(f"Skill body too short (<= {min_body} chars) in {skill_path}")
+
+
+def validate_markdown_and_privacy_hygiene(
+    monorepo_root: Path,
+    md_files: List[Path],
+    scan_targets: List[Tuple[Path, str]],
+) -> None:
+    """Validate balanced fences, relative links inside monorepo_root, and public-repo privacy patterns."""
+    resolved_root = monorepo_root.resolve()
+    for md_path in md_files:
+        try:
+            md_path.resolve().relative_to(resolved_root)
+        except ValueError as exc:
+            raise AssertionError(f"Markdown file escapes repository root: {md_path}") from exc
+        text = md_path.read_text(encoding="utf-8")
+        ticks = re.findall(r"^\s*```", text, re.MULTILINE)
+        if len(ticks) % 2 != 0:
+            raise AssertionError(f"Unbalanced code blocks in {md_path}")
+        for _, target in extract_markdown_links(text):
+            if target.startswith(("http://", "https://", "#")):
+                continue
+            clean = target.split("#")[0]
+            if not clean:
+                continue
+            resolved = (md_path.parent / clean).resolve()
+            try:
+                resolved.relative_to(resolved_root)
+            except ValueError as exc:
+                raise AssertionError(f"Link escapes repository root in {md_path}: {target} -> {resolved}") from exc
+            if not resolved.exists():
+                raise AssertionError(f"Broken link in {md_path}: {target} -> {resolved}")
+
+    user = getpass.getuser()
+    host = socket.gethostname()
+    secret_res = [
+        re.compile(r"-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY-----"),
+        re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+        re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,}\b"),
+        re.compile(r"\bglpat-[0-9a-zA-Z\-_]{20,}\b"),
+    ]
+    for base_dir, rel in scan_targets:
+        path = base_dir / rel
+        if path.is_symlink():
+            content = os.readlink(path)
+        elif path.is_file():
+            content = path.read_text(encoding="utf-8")
+        else:
+            continue
+        for pat in secret_res:
+            if pat.search(content) is not None:
+                raise AssertionError(f"Secret pattern leaked in {rel}")
+        if user and user not in ("root", "nobody") and f"/home/{user}" in content:
+            raise AssertionError(f"Hardcoded user home path in {rel}")
+        if host and host not in ("localhost", "localhost.localdomain", "sandbox") and host in content:
+            raise AssertionError(f"Hardcoded local hostname in {rel}")
 
 
 def extract_markdown_links(markdown_text: str) -> List[Tuple[str, str]]:
@@ -898,6 +1137,327 @@ class TestLiveHooksAndStatusline(unittest.TestCase):
                 self.assertNotIn(forbidden, ss_on_msg)
 
 
+class TestRuleBudgetOverrideContract(unittest.TestCase):
+    """Verify dynamic always-on rule discovery, rendered header sync, and expiring overrides."""
+
+    @staticmethod
+    def _valid_override_payload(
+        global_cap: int = 3400,
+        combined_cap: int = 4150,
+    ) -> Dict[str, Any]:
+        return {
+            "approved_global_cap": global_cap,
+            "approved_combined_cap": combined_cap,
+            "ablation_audit_ref": "PR #42",
+            "rejected_alternatives": {
+                "mechanical_check": "Cross-repo judgment invariant cannot be expressed as a shell deny rule.",
+                "on_demand_skill": "Must apply on every turn before any skill trigger phrase is invoked.",
+                "model_decision_rule": "Missed activation risks violating repository isolation on turn zero.",
+            },
+            "approved_by_human_pr": "#42",
+            "approved_on": "2026-12-29",
+            "expires_on": "2027-03-29",
+        }
+
+    def test_dynamic_discovery_includes_extra_always_on_and_root_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "antigravity"
+            rules = proj / ".agents" / "rules"
+            shared = root / "shared"
+            rules.mkdir(parents=True)
+            shared.mkdir(parents=True)
+
+            (shared / "AGENTS.md").write_text("SHARED_RULE_MARKER\n", encoding="utf-8")
+            (proj / "AGENTS.md").write_text("PROJ_AGENTS_MARKER\n", encoding="utf-8")
+            (proj / "GEMINI.md").write_text("PROJ_GEMINI_MARKER\n", encoding="utf-8")
+            (root / "AGENTS.md").write_text("ROOT_AGENTS_MARKER\n", encoding="utf-8")
+            (root / "GEMINI.md").write_text("ROOT_GEMINI_MARKER\n", encoding="utf-8")
+            (rules / "antigravity-workflow.md").write_text(
+                "---\ntrigger: always_on\n---\n\nWORKFLOW_RULE_MARKER\n",
+                encoding="utf-8",
+            )
+            (rules / "shared-standards.md").write_text(
+                "---\ntrigger: always_on\n---\n\nSHARED_RULE_MARKER\n",
+                encoding="utf-8",
+            )
+            (rules / "extra-always.md").write_text(
+                "---\ntrigger: always_on\n---\n\nEXTRA_ALWAYS_MARKER\n",
+                encoding="utf-8",
+            )
+            (rules / "extra-decision.md").write_text(
+                "---\ntrigger: model_decision\n---\n\nEXTRA_DECISION_MARKER\n",
+                encoding="utf-8",
+            )
+            (rules / "extra-glob.md").write_text(
+                "---\ntrigger: glob\n---\n\nEXTRA_GLOB_MARKER\n",
+                encoding="utf-8",
+            )
+            (rules / "extra-manual.md").write_text(
+                "---\ntrigger: manual\n---\n\nEXTRA_MANUAL_MARKER\n",
+                encoding="utf-8",
+            )
+            (root / "setup.sh").write_text(
+                (MONOREPO_ROOT / "setup.sh").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+
+            global_text, combined_text = collect_always_on_rule_texts(root, proj)
+
+            self.assertEqual(global_text.count("SHARED_RULE_MARKER"), 1)
+            self.assertEqual(combined_text.count("SHARED_RULE_MARKER"), 1)
+            for marker in ("WORKFLOW_RULE_MARKER", "EXTRA_ALWAYS_MARKER", "GENERATED FILE"):
+                self.assertIn(marker, global_text)
+                self.assertIn(marker, combined_text)
+            for excluded in ("EXTRA_DECISION_MARKER", "EXTRA_GLOB_MARKER", "EXTRA_MANUAL_MARKER"):
+                self.assertNotIn(excluded, global_text)
+                self.assertNotIn(excluded, combined_text)
+            for combined_only in ("PROJ_AGENTS_MARKER", "PROJ_GEMINI_MARKER", "ROOT_AGENTS_MARKER", "ROOT_GEMINI_MARKER"):
+                self.assertNotIn(combined_only, global_text)
+                self.assertIn(combined_only, combined_text)
+
+    def test_extract_rendered_shared_header_matches_setup_sh(self) -> None:
+        header = extract_rendered_shared_header(MONOREPO_ROOT / "setup.sh")
+        self.assertTrue(header.startswith("---\ntrigger: always_on\n---"))
+        self.assertIn("GENERATED FILE", header)
+        self.assertTrue(header.endswith("\n\n"))
+        self.assertEqual(len(header.encode("utf-8")), 128)
+
+    def test_override_validator_accepts_default_caps_without_comment(self) -> None:
+        validate_rule_budget_override(
+            "# Architecture\nNo override block here.\n",
+            DEFAULT_MAX_GLOBAL_RULE_TOKENS,
+            DEFAULT_MAX_COMBINED_RULE_TOKENS,
+            datetime.date(2026, 12, 30),
+        )
+
+    def test_override_validator_accepts_valid_90_day_lockstep_override(self) -> None:
+        payload = self._valid_override_payload(3400, 4150)
+        doc = f"<!-- rule-budget-override: {json.dumps(payload)} -->\n"
+        validate_rule_budget_override(doc, 3400, 4150, datetime.date(2027, 1, 15))
+
+    def test_override_validator_rejects_all_invalid_cases(self) -> None:
+        today = datetime.date(2027, 1, 15)
+        valid_json = json.dumps(self._valid_override_payload(3400, 4150))
+
+        def make_doc(mutator: Any) -> str:
+            data = self._valid_override_payload(3400, 4150)
+            mutator(data)
+            return f"<!-- rule-budget-override: {json.dumps(data)} -->\n"
+
+        invalid_cases: List[Tuple[str, str, int, int, datetime.date]] = [
+            ("missing_comment_combined", "# No override\n", 3300, 4001, today),
+            ("missing_comment_global", "# No override\n", 3301, 4000, today),
+            (
+                "duplicate_comments",
+                f"<!-- rule-budget-override: {valid_json} -->\n<!-- rule-budget-override: {valid_json} -->\n",
+                3400,
+                4150,
+                today,
+            ),
+            ("global_cap_mismatch", f"<!-- rule-budget-override: {valid_json} -->\n", 3401, 4150, today),
+            ("combined_cap_mismatch", f"<!-- rule-budget-override: {valid_json} -->\n", 3400, 4151, today),
+            (
+                "global_above_hard_cap",
+                make_doc(lambda d: d.update(approved_global_cap=3701)),
+                3701,
+                4150,
+                today,
+            ),
+            (
+                "combined_above_hard_cap",
+                make_doc(lambda d: d.update(approved_combined_cap=4501)),
+                3400,
+                4501,
+                today,
+            ),
+            (
+                "short_rejected_alternative",
+                make_doc(lambda d: d["rejected_alternatives"].update(mechanical_check="too short")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "placeholder_tbd",
+                make_doc(lambda d: d["rejected_alternatives"].update(on_demand_skill="TBD")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "placeholder_todo",
+                make_doc(lambda d: d["rejected_alternatives"].update(on_demand_skill="TODO")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "placeholder_na",
+                make_doc(lambda d: d["rejected_alternatives"].update(on_demand_skill="N/A")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "placeholder_none",
+                make_doc(lambda d: d["rejected_alternatives"].update(model_decision_rule="none")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "placeholder_word",
+                make_doc(lambda d: d["rejected_alternatives"].update(model_decision_rule="placeholder")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "placeholder_repeated_chars",
+                make_doc(lambda d: d["rejected_alternatives"].update(mechanical_check="a" * 25)),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "invalid_ablation_audit_ref",
+                make_doc(lambda d: d.update(ablation_audit_ref="some-doc")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "invalid_human_pr_ref",
+                make_doc(lambda d: d.update(approved_by_human_pr="approved")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "expires_over_90_days",
+                make_doc(lambda d: d.update(expires_on="2027-03-30")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "expires_before_approved",
+                make_doc(lambda d: d.update(expires_on="2026-12-28")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "future_approved_on",
+                make_doc(lambda d: d.update(approved_on="2027-01-16", expires_on="2027-03-30")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "expired_override",
+                f"<!-- rule-budget-override: {valid_json} -->\n",
+                3400,
+                4150,
+                datetime.date(2027, 3, 30),
+            ),
+            ("malformed_json", "<!-- rule-budget-override: {bad json -->\n", 3400, 4150, today),
+            (
+                "malformed_plus_valid_comment",
+                f"<!-- rule-budget-override: not-json -->\n<!-- rule-budget-override: {valid_json} -->\n",
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "bool_global_cap",
+                make_doc(lambda d: d.update(approved_global_cap=True)),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "bool_combined_cap",
+                make_doc(lambda d: d.update(approved_combined_cap=True)),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "missing_rejected_alt_key",
+                make_doc(lambda d: d["rejected_alternatives"].pop("mechanical_check")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "week_iso_date",
+                make_doc(lambda d: d.update(approved_on="2026-W53-2")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "compact_iso_date",
+                make_doc(lambda d: d.update(approved_on="20261229", expires_on="20270329")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "invalid_calendar_date",
+                make_doc(lambda d: d.update(approved_on="2026-02-30")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "repeated_placeholder_word",
+                make_doc(lambda d: d["rejected_alternatives"].update(mechanical_check="placeholder placeholder placeholder")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "multiline_pr_ref",
+                make_doc(lambda d: d.update(ablation_audit_ref="PR\n#42")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "zero_pr_ref",
+                make_doc(lambda d: d.update(approved_by_human_pr="#0")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "unknown_override_key",
+                make_doc(lambda d: d.update(foo="bar")),
+                3400,
+                4150,
+                today,
+            ),
+        ]
+
+        for name, doc, g_cap, c_cap, check_date in invalid_cases:
+            with self.subTest(case=name):
+                with self.assertRaises(AssertionError):
+                    validate_rule_budget_override(doc, g_cap, c_cap, check_date)
+
+        # Boundary equalities must be accepted.
+        same_day_doc = make_doc(lambda d: d.update(approved_on="2026-12-29", expires_on="2026-12-29"))
+        validate_rule_budget_override(same_day_doc, 3400, 4150, datetime.date(2026, 12, 29))
+        validate_rule_budget_override(
+            f"<!-- rule-budget-override: {valid_json} -->\n",
+            3400,
+            4150,
+            datetime.date(2027, 3, 29),
+        )
+
+
 class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
     """Verify rule sizes, token budgets, frontmatter, markdown links, fences, and privacy."""
 
@@ -906,7 +1466,6 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         agents_text = agents_path.read_text(encoding="utf-8")
         self.assertFalse(agents_text.lstrip().startswith("---"), "AGENTS.md must not have YAML frontmatter")
         self.assertLessEqual(agents_path.stat().st_size, MAX_RULE_FILE_BYTES)
-        combined_text = agents_text + "\n"
 
         rules_dir = PROJECT_ROOT / ".agents" / "rules"
         workflow_rule = rules_dir / "antigravity-workflow.md"
@@ -918,7 +1477,6 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             jsonschema.validate(instance=fm, schema=RULE_FRONTMATTER_SCHEMA)
             self.assertGreater(len(body.strip()), 100)
             self.assertLessEqual(rule_file.stat().st_size, MAX_RULE_FILE_BYTES)
-        combined_text += workflow_rule.read_text(encoding="utf-8") + "\n"
 
         shared_agents_path = MONOREPO_ROOT / "shared" / "AGENTS.md"
         self.assertTrue(shared_agents_path.is_file(), "Missing shared/AGENTS.md")
@@ -927,13 +1485,34 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertLessEqual(len(shared_text.splitlines()), 150)
         self.assertLessEqual(shared_agents_path.stat().st_size, MAX_RULE_FILE_BYTES)
         self.assertIn("Quality, Testing & Implementation Invariants", shared_text)
-        combined_text += shared_text + "\n"
 
-        est_tokens = estimate_tokens(combined_text)
-        self.assertLess(
-            est_tokens,
+        architecture_text = (PROJECT_ROOT / "docs/architecture-and-safety.md").read_text(encoding="utf-8")
+        validate_rule_budget_override(
+            architecture_text,
+            MAX_GLOBAL_RULE_TOKENS,
             MAX_COMBINED_RULE_TOKENS,
-            f"Combined always-on rules heuristic estimate (~{est_tokens:,} est. tokens) exceeds < {MAX_COMBINED_RULE_TOKENS:,} budget",
+            datetime.datetime.now(datetime.timezone.utc).date(),
+        )
+
+        global_deployed_text, combined_deployed_text = collect_always_on_rule_texts(MONOREPO_ROOT, PROJECT_ROOT)
+        shared_header = extract_rendered_shared_header(MONOREPO_ROOT / "setup.sh")
+        global_source_est = estimate_tokens(global_deployed_text.replace(shared_header, "", 1))
+        combined_source_est = estimate_tokens(combined_deployed_text.replace(shared_header, "", 1))
+        global_deployed_est = estimate_tokens(global_deployed_text)
+        combined_deployed_est = estimate_tokens(combined_deployed_text)
+        summary = (
+            f"global: source ~{global_source_est:,}, deployed ~{global_deployed_est:,} (limit < {MAX_GLOBAL_RULE_TOKENS:,}); "
+            f"combined: source ~{combined_source_est:,}, deployed ~{combined_deployed_est:,} (limit < {MAX_COMBINED_RULE_TOKENS:,})"
+        )
+        self.assertLess(
+            global_deployed_est,
+            MAX_GLOBAL_RULE_TOKENS,
+            f"Global always-on rules heuristic estimate exceeds budget ({summary})",
+        )
+        self.assertLess(
+            combined_deployed_est,
+            MAX_COMBINED_RULE_TOKENS,
+            f"Combined always-on rules heuristic estimate exceeds budget ({summary})",
         )
 
     def test_documented_budget_and_browser_environment(self) -> None:
@@ -1014,20 +1593,25 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             self.assertTrue(ref_link.is_symlink())
             self.assertEqual(os.readlink(ref_link), "../../references")
             self.assertTrue((ref_link / "stack-naming-and-layout.md").is_file())
-        skill_paths = [
-            (skill_name, PROJECT_ROOT / "skills" / skill_name / "SKILL.md")
-            for skill_name in skill_dirs
-        ] + [
-            (skill_name, MONOREPO_ROOT / "shared" / "skills" / skill_name / "SKILL.md")
-            for skill_name in shared_skill_dirs
-        ]
+        repo_local_skills_dir = MONOREPO_ROOT / ".agents" / "skills"
+        repo_local_skill_paths = (
+            [(p.parent.name, p) for p in sorted(repo_local_skills_dir.glob("*/SKILL.md"))]
+            if repo_local_skills_dir.is_dir()
+            else []
+        )
+        skill_paths = (
+            [
+                (skill_name, PROJECT_ROOT / "skills" / skill_name / "SKILL.md")
+                for skill_name in skill_dirs
+            ]
+            + [
+                (skill_name, MONOREPO_ROOT / "shared" / "skills" / skill_name / "SKILL.md")
+                for skill_name in shared_skill_dirs
+            ]
+            + repo_local_skill_paths
+        )
         for skill_name, skill_path in skill_paths:
-            self.assertLessEqual(skill_path.stat().st_size, 15000)
-            sfm, sbody = parse_frontmatter(skill_path.read_text(encoding="utf-8"))
-            self.assertIsNotNone(sfm, f"Missing frontmatter in {skill_path}")
-            jsonschema.validate(instance=sfm, schema=SKILL_FRONTMATTER_SCHEMA)
-            self.assertEqual(sfm["name"], skill_name)
-            self.assertGreater(len(sbody.strip()), 50 if skill_name == "in-your-own-words" else 100)
+            validate_skill_file(skill_name, skill_path, MONOREPO_ROOT)
 
         for ref_path in (
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/linux-fs-toctou.md",
@@ -1077,30 +1661,10 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             + sorted((PROJECT_ROOT / "skills").glob("*/references/*.md"))
             + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/SKILL.md"))
             + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/references/*.md"))
+            + sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/SKILL.md"))
+            + sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/references/*.md"))
+            + sorted((MONOREPO_ROOT / "docs").rglob("*.md"))
         )
-        for md_path in md_files:
-            text = md_path.read_text(encoding="utf-8")
-            ticks = re.findall(r"^```", text, re.MULTILINE)
-            self.assertEqual(len(ticks) % 2, 0, f"Unbalanced code blocks in {md_path}")
-            for _, target in extract_markdown_links(text):
-                if target.startswith(("http://", "https://", "#")):
-                    continue
-                clean = target.split("#")[0]
-                if not clean:
-                    continue
-                resolved = (md_path.parent / clean).resolve()
-                resolved.relative_to(MONOREPO_ROOT)
-                self.assertTrue(resolved.exists(), f"Broken link in {md_path}: {target} -> {resolved}")
-
-        # Scan all tracked files for secret patterns or leaked local user/host identifiers
-        user = getpass.getuser()
-        host = socket.gethostname()
-        secret_res = [
-            re.compile(r"-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY-----"),
-            re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-            re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,}\b"),
-            re.compile(r"\bglpat-[0-9a-zA-Z\-_]{20,}\b"),
-        ]
         tracked = subprocess.run(
             ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
             cwd=PROJECT_ROOT,
@@ -1112,8 +1676,8 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertNotIn(".agents/hooks.json", tracked_paths)
         self.assertNotIn(".agents/mcp_config.json", tracked_paths)
 
-        shared_tracked = subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "shared"],
+        root_extra_tracked = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "shared", ".agents/skills", "docs"],
             cwd=MONOREPO_ROOT,
             capture_output=True,
             text=True,
@@ -1123,22 +1687,80 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         scan_targets = [
             (PROJECT_ROOT, rel) for rel in sorted(tracked_paths)
         ] + [
-            (MONOREPO_ROOT, rel) for rel in sorted(shared_tracked.stdout.splitlines())
+            (MONOREPO_ROOT, rel) for rel in sorted(root_extra_tracked.stdout.splitlines())
         ]
-        for base_dir, rel in scan_targets:
-            p = base_dir / rel
-            if p.is_symlink():
-                content = os.readlink(p)
-            elif p.is_file():
-                content = p.read_text(encoding="utf-8")
-            else:
-                continue
-            for pat in secret_res:
-                self.assertIsNone(pat.search(content), f"Secret pattern leaked in {rel}")
-            if user and user not in ("root", "nobody"):
-                self.assertNotIn(f"/home/{user}", content, f"Hardcoded user home path in {rel}")
-            if host and host not in ("localhost", "localhost.localdomain", "sandbox"):
-                self.assertNotIn(host, content, f"Hardcoded local hostname in {rel}")
+        validate_markdown_and_privacy_hygiene(MONOREPO_ROOT, md_files, scan_targets)
+
+    def test_skill_and_doc_hygiene_helpers_reject_invalid_fixtures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_disable = root / ".agents" / "skills" / "bad-disable" / "SKILL.md"
+            bad_disable.parent.mkdir(parents=True)
+            bad_disable.write_text(
+                "---\nname: bad-disable\ndescription: Valid length description text.\ndisable-model-invocation: \"yes\"\n---\n\n"
+                + ("Body text. " * 20),
+                encoding="utf-8",
+            )
+            with self.assertRaises((AssertionError, jsonschema.ValidationError)):
+                validate_skill_file("bad-disable", bad_disable, root)
+
+            missing_desc = root / ".agents" / "skills" / "missing-desc" / "SKILL.md"
+            missing_desc.parent.mkdir(parents=True)
+            missing_desc.write_text(
+                "---\nname: missing-desc\n---\n\n" + ("Body text. " * 20),
+                encoding="utf-8",
+            )
+            with self.assertRaises((AssertionError, jsonschema.ValidationError)):
+                validate_skill_file("missing-desc", missing_desc, root)
+
+            oversized = root / ".agents" / "skills" / "oversized" / "SKILL.md"
+            oversized.parent.mkdir(parents=True)
+            oversized.write_text(
+                "---\nname: oversized\ndescription: Oversized skill description.\n---\n\n" + ("x" * 15001),
+                encoding="utf-8",
+            )
+            with self.assertRaises(AssertionError):
+                validate_skill_file("oversized", oversized, root)
+
+            docs_dir = root / "docs"
+            docs_dir.mkdir(parents=True)
+
+            unbalanced = docs_dir / "unbalanced.md"
+            unbalanced.write_text("# Doc\n```bash\necho hi\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                validate_markdown_and_privacy_hygiene(root, [unbalanced], [])
+
+            broken_link = docs_dir / "broken-link.md"
+            broken_link.write_text("# Doc\nSee [missing](does-not-exist.md).\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                validate_markdown_and_privacy_hygiene(root, [broken_link], [])
+
+            leaked_secret = docs_dir / "secret.md"
+            fake_key = "AK" + "IA" + "0" * 16
+            leaked_secret.write_text(f"# Doc\n{fake_key}\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                validate_markdown_and_privacy_hygiene(root, [], [(root, "docs/secret.md")])
+
+            with tempfile.TemporaryDirectory() as outside_tmp:
+                outside_dir = Path(outside_tmp)
+                outside_skill = outside_dir / "outside-skill.md"
+                outside_skill.write_text(
+                    "---\nname: symlink-skill\ndescription: Valid outside skill description.\n---\n\n"
+                    + ("Body text. " * 20),
+                    encoding="utf-8",
+                )
+                linked_skill = root / ".agents" / "skills" / "symlink-skill" / "SKILL.md"
+                linked_skill.parent.mkdir(parents=True)
+                linked_skill.symlink_to(outside_skill)
+                with self.assertRaises(AssertionError):
+                    validate_skill_file("symlink-skill", linked_skill, root)
+
+                outside_doc = outside_dir / "outside.md"
+                outside_doc.write_text("# Outside doc\n", encoding="utf-8")
+                linked_doc = docs_dir / "linked.md"
+                linked_doc.symlink_to(outside_doc)
+                with self.assertRaises(AssertionError):
+                    validate_markdown_and_privacy_hygiene(root, [linked_doc], [])
 
 
 class TestSetupAndZeroPollution(unittest.TestCase):
