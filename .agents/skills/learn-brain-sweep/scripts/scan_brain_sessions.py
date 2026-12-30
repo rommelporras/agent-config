@@ -10,10 +10,12 @@ import fcntl
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import secrets
 import stat
+import subprocess
 import sys
 import tempfile
 from collections.abc import Mapping
@@ -956,3 +958,378 @@ def run_scan(args: argparse.Namespace) -> int:
     }
     sys.stdout.write(json.dumps(output, indent=2) + "\n")
     return 0
+
+
+TOP_LEVEL_PROPOSAL_KEYS = frozenset(
+    {"schema_version", "sweep_id", "contributing_sessions", "proposals"}
+)
+PROPOSAL_KEYS = frozenset(
+    {
+        "target_path",
+        "target_anchor",
+        "topic_slug",
+        "signal_class",
+        "enforcement_level",
+        "estimated_always_on_token_delta",
+        "ablation_offset_target",
+        "distinct_root_sessions",
+        "surfaces_seen",
+        "pattern_summary",
+        "root_cause",
+        "proposed_change",
+        "verification_cmd",
+        "blind_verifier",
+    }
+)
+ALLOWED_SIGNAL_CLASSES = frozenset(
+    {
+        "learning_proposal_rescue",
+        "explicit_directive",
+        "user_correction",
+        "repeated_error",
+        "permission_friction",
+        "passive_waste",
+    }
+)
+ALLOWED_ENFORCEMENT_LEVELS = frozenset(
+    {"mechanical_check", "skill", "model_decision_rule", "always_on_rule"}
+)
+ALLOWED_SURFACES = frozenset({"desktop", "cli", "ide"})
+ALLOWED_VERIFICATION_PREFIXES = (
+    "python3 -m unittest",
+    "./antigravity/setup.sh --validate",
+    "./antigravity/tests/run_tests.sh",
+    "bash -n ",
+    "shellcheck ",
+    "git diff --stat",
+)
+SHELL_META_RE = re.compile(r"(?:;|&&|\|\||\||`|\$\(|>|<|\n|\r)")
+TOPIC_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,47}$")
+ALLOWED_NEW_TARGET_RES = (
+    re.compile(r"^(?:antigravity/skills|shared/skills|\.agents/skills)/[a-z0-9-]+/SKILL\.md$"),
+    re.compile(r"^antigravity/\.agents/rules/[a-z0-9-]+\.md$"),
+)
+URL_RE = re.compile(r"(?:https?://|ssh://|\bgit@)", re.IGNORECASE)
+GRANULAR_TS_RE = re.compile(r"(?:\b[0-2]\d:[0-5]\d\b|T\d{2}:\d{2})")
+LONG_QUOTE_RE = re.compile(r'(?:"[^"]{32,}"|\'[^\']{32,}\')')
+CODE_FENCE_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
+GENERIC_WORKSPACE_DIRS = frozenset(
+    {
+        "home",
+        "users",
+        "work",
+        "src",
+        "repos",
+        "repo",
+        "code",
+        "projects",
+        "project",
+        "personal",
+        "agent-config",
+        "antigravity",
+        "shared",
+        "claude",
+        "codex",
+        "tests",
+        "docs",
+        "scripts",
+        "skills",
+        "config",
+        "local",
+        "main",
+    }
+)
+
+# Split fragments avoid triggering literal secret or FORBIDDEN_LOCAL_PATTERNS scans in this repo.
+_SANITIZER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("private_key", re.compile(r"-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY-----")),
+    ("cloud_token", re.compile(r"\b(?:AK" + r"IA|AS" + r"IA)[0-9A-Z]{16}\b")),
+    ("vcs_token", re.compile(r"\b(?:gh" + r"[pousr]_[A-Za-z0-9_]{20,}|gl" + r"pat-[0-9a-zA-Z\-_]{20,})")),
+    ("api_token", re.compile(r"\b(?:sk" + r"-[A-Za-z0-9_\-]{20,}|xox" + r"[baprs]-[0-9a-zA-Z\-]{10,})")),
+    ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_\-]{5,}\.eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\b")),
+    ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{16,}", re.IGNORECASE)),
+    ("env_assignment", re.compile(r"(?:^|\s)[A-Z][A-Z0-9_]{2,}=\S+")),
+    ("secret_uri", re.compile(r"(?:" + r"op://|arn:aws:secretsmanager:|sm://)", re.IGNORECASE)),
+    ("email", re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")),
+    ("url", URL_RE),
+    ("ipv4", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")),
+    ("ipv6", re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){3,}[0-9a-fA-F]{1,4}\b")),
+    ("aws_arn", re.compile(r"\barn:aws:[a-z0-9\-]+:[a-z0-9\-]*:\d{12}:", re.IGNORECASE)),
+    ("aws_account_id", re.compile(r"\b\d{12}\b")),
+    ("raw_uuid", UUID_RE),
+    ("local_home_path", re.compile(r"(?:/ho" + r"me/|/Us" + r"ers/|C:\\Us" + r"ers\\|/mnt/[a-zA-Z]/Us" + r"ers/)")),
+    ("forbidden_local_term", re.compile(r"\b(?:Aurora\s+DX|W" + r"SL2|Distrobox|1Password|self-hosted\s+GitLab|glab)\b", re.IGNORECASE)),
+    ("ai_attribution", re.compile(r"(?:Co-" + r"Authored-By:|Gen" + r"erated by\b)", re.IGNORECASE)),
+)
+_ENTROPY_TOKEN_RE = re.compile(r"[A-Za-z0-9!@#$%^&*_\-+=:/?.~]{20,}")
+
+
+def _validate_text_field(field_name: str, value: Any, max_len: int) -> str:
+    """Validate string proposal field length and forbid raw quotes, long fences, URLs, HTML comments, and clock times."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Proposal field {field_name} must be a non-empty string")
+    if len(value) > max_len:
+        raise ValueError(f"Proposal field {field_name} exceeds {max_len} chars")
+    if any(line.lstrip().startswith(">") for line in value.splitlines()):
+        raise ValueError(f"Proposal field {field_name} contains a blockquote")
+    if LONG_QUOTE_RE.search(value):
+        raise ValueError(f"Proposal field {field_name} contains a quoted span >= 32 chars")
+    for match in CODE_FENCE_BLOCK_RE.finditer(value):
+        if len(match.group(1).splitlines()) > 4:
+            raise ValueError(f"Proposal field {field_name} contains a code fence > 4 lines")
+    if URL_RE.search(value):
+        raise ValueError(f"Proposal field {field_name} contains a URL")
+    if "<!--" in value or "-->" in value:
+        raise ValueError(f"Proposal field {field_name} contains an HTML comment")
+    if GRANULAR_TS_RE.search(value):
+        raise ValueError(f"Proposal field {field_name} contains a granular timestamp")
+    return value
+
+
+def validate_proposals_schema(payload: dict[str, Any], tracked_files: set[str]) -> list[dict[str, Any]]:
+    """Validate Stage 2A/2V closed-schema proposals payload and return validated proposals."""
+    if not isinstance(payload, dict):
+        raise ValueError("Proposals payload must be a JSON object")
+    if set(payload.keys()) != TOP_LEVEL_PROPOSAL_KEYS:
+        raise ValueError("Proposals payload keys do not match closed schema")
+    if payload.get("schema_version") != STATE_SCHEMA_VERSION:
+        raise ValueError("Unsupported proposals schema_version")
+    sweep_id = payload.get("sweep_id")
+    if not isinstance(sweep_id, str) or not re.match(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$", sweep_id):
+        raise ValueError("Invalid sweep_id")
+    contributing = payload.get("contributing_sessions")
+    if not isinstance(contributing, list) or not all(isinstance(s, str) and ":" in s for s in contributing):
+        raise ValueError("contributing_sessions must be a list of salted session keys")
+    proposals = payload.get("proposals")
+    if not isinstance(proposals, list):
+        raise ValueError("proposals must be a list")
+
+    validated: list[dict[str, Any]] = []
+    for raw in proposals:
+        if not isinstance(raw, dict) or set(raw.keys()) != PROPOSAL_KEYS:
+            raise ValueError("Proposal keys do not match closed schema")
+        if raw.get("blind_verifier") != "PASS":
+            raise ValueError("Proposal did not pass blind verifier")
+        target_path = raw.get("target_path")
+        if not isinstance(target_path, str):
+            raise ValueError("target_path must be a string")
+        is_allowed_new = any(pat.match(target_path) for pat in ALLOWED_NEW_TARGET_RES)
+        if target_path not in tracked_files and not is_allowed_new:
+            raise ValueError("target_path is outside tracked files and allowed new skill/rule patterns")
+        target_anchor = raw.get("target_anchor")
+        if not isinstance(target_anchor, str) or not re.match(r"^[a-z0-9][a-z0-9_-]{0,63}$", target_anchor):
+            raise ValueError("Invalid target_anchor")
+        topic_slug = raw.get("topic_slug")
+        if not isinstance(topic_slug, str) or not TOPIC_SLUG_RE.match(topic_slug):
+            raise ValueError("Invalid topic_slug")
+        if raw.get("signal_class") not in ALLOWED_SIGNAL_CLASSES:
+            raise ValueError("Invalid signal_class")
+        if raw.get("enforcement_level") not in ALLOWED_ENFORCEMENT_LEVELS:
+            raise ValueError("Invalid enforcement_level")
+        delta = raw.get("estimated_always_on_token_delta")
+        if isinstance(delta, bool) or not isinstance(delta, int) or delta < 0:
+            raise ValueError("estimated_always_on_token_delta must be a non-negative integer")
+        offset_target = raw.get("ablation_offset_target")
+        if not isinstance(offset_target, str):
+            raise ValueError("ablation_offset_target must be a string")
+        if delta > 0 and offset_target not in tracked_files:
+            raise ValueError("ablation_offset_target must name a tracked file when token delta > 0")
+        distinct_roots = raw.get("distinct_root_sessions")
+        if isinstance(distinct_roots, bool) or not isinstance(distinct_roots, int) or distinct_roots < 1:
+            raise ValueError("distinct_root_sessions must be an integer >= 1")
+        surfaces = raw.get("surfaces_seen")
+        if not isinstance(surfaces, list) or not surfaces or not set(surfaces).issubset(ALLOWED_SURFACES):
+            raise ValueError("Invalid surfaces_seen")
+
+        _validate_text_field("pattern_summary", raw.get("pattern_summary"), 280)
+        _validate_text_field("root_cause", raw.get("root_cause"), 280)
+        _validate_text_field("proposed_change", raw.get("proposed_change"), 500)
+
+        ver_cmd = raw.get("verification_cmd")
+        if not isinstance(ver_cmd, str) or not any(ver_cmd.startswith(prefix) for prefix in ALLOWED_VERIFICATION_PREFIXES):
+            raise ValueError("verification_cmd does not start with an allowlisted prefix")
+        if SHELL_META_RE.search(ver_cmd):
+            raise ValueError("verification_cmd contains forbidden shell metacharacters")
+        validated.append(dict(raw))
+    return validated
+
+
+def _extract_workspace_slugs(raw_path: str, repo_root_name: str) -> set[str]:
+    """Extract non-generic >= 4-char workspace directory slugs from a path string."""
+    slugs: set[str] = set()
+    normalized = raw_path.replace("\\", "/")
+    if repo_root_name and f"/{repo_root_name}" in normalized:
+        return slugs
+    for segment in normalized.split("/"):
+        cleaned = segment.strip().lower()
+        if len(cleaned) >= 4 and cleaned not in GENERIC_WORKSPACE_DIRS and re.match(r"^[a-z0-9][a-z0-9._-]+$", cleaned):
+            if not re.match(r"^[a-z0-9_-]+\.(?:py|md|json|sh|ts|tsx|go|yml|yaml|txt)$", cleaned):
+                slugs.add(cleaned)
+    return slugs
+
+
+def _load_privacy_blocklist_entries(repo_root: Path) -> set[str]:
+    """Read optional gitignored `.local/privacy-blocklist.txt` terms (blank/# lines skipped)."""
+    bl_path = repo_root / ".local" / "privacy-blocklist.txt"
+    if not bl_path.is_file() or bl_path.is_symlink():
+        return set()
+    entries: set[str] = set()
+    try:
+        for line in bl_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if len(stripped) >= 4:
+                entries.add(stripped.lower())
+    except OSError:
+        return set()
+    return entries
+
+
+def build_auto_blocklist(scanned_workspaces: set[str], home: Path, repo_root: Path) -> set[str]:
+    """Build an in-memory-only blocklist of sibling workspace slugs and optional local blocklist terms."""
+    repo_name = repo_root.name.lower()
+    terms: set[str] = set()
+
+    for raw_ws in scanned_workspaces:
+        terms.update(_extract_workspace_slugs(raw_ws, repo_name))
+
+    # Non-fatal when antigravity-cli/settings.json is ENOENT (Windows or terminal sandbox).
+    cli_settings = home / ".gemini" / "antigravity-cli" / "settings.json"
+    if cli_settings.is_file():
+        try:
+            data = json.loads(cli_settings.read_text(encoding="utf-8"))
+            for ws in data.get("trustedWorkspaces", []):
+                if isinstance(ws, str):
+                    terms.update(_extract_workspace_slugs(ws, repo_name))
+        except (OSError, json.JSONDecodeError, AttributeError):
+            pass
+
+    env_local = repo_root / ".env.local"
+    if env_local.is_file() and not env_local.is_symlink():
+        try:
+            for line in env_local.read_text(encoding="utf-8", errors="replace").splitlines():
+                stripped = line.strip()
+                if stripped.startswith("#") or "=" not in stripped:
+                    continue
+                key, val = stripped.split("=", 1)
+                if "WORKSPACE" in key.upper():
+                    for item in val.strip().strip('"').strip("'").split(os.pathsep):
+                        terms.update(_extract_workspace_slugs(item, repo_name))
+        except OSError:
+            pass
+
+    mcp_local = repo_root / ".local" / "mcp_config.json"
+    if mcp_local.is_file() and not mcp_local.is_symlink():
+        try:
+            mcp_data = json.loads(mcp_local.read_text(encoding="utf-8"))
+            servers = mcp_data.get("mcpServers", {})
+            if isinstance(servers, dict):
+                for srv in servers.values():
+                    if isinstance(srv, dict):
+                        for arg in srv.get("args", []):
+                            if isinstance(arg, str) and ("/" in arg or "\\" in arg):
+                                terms.update(_extract_workspace_slugs(arg, repo_name))
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    terms.update(_load_privacy_blocklist_entries(repo_root))
+    return terms
+
+
+def load_runtime_terms(env: Mapping[str, str], repo_root: Path) -> set[str]:
+    """Load dynamic runtime identity terms (len >= 4) from env and git config."""
+    terms: set[str] = set()
+    for key in ("USER", "LOGNAME", "HOSTNAME"):
+        val = env.get(key, "").strip().lower()
+        if len(val) >= 4:
+            terms.add(val)
+    home_val = env.get("HOME", "").strip()
+    if home_val:
+        base = Path(home_val).name.lower()
+        if len(base) >= 4:
+            terms.add(base)
+    for cfg_key in ("user.name", "user.email"):
+        try:
+            res = subprocess.run(
+                ["git", "config", cfg_key],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if res.returncode == 0:
+                val = res.stdout.strip().lower()
+                if len(val) >= 4:
+                    terms.add(val)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return terms
+
+
+def _shannon_entropy(token: str) -> float:
+    """Compute Shannon entropy in bits per character."""
+    if not token:
+        return 0.0
+    counts: dict[str, int] = {}
+    for ch in token:
+        counts[ch] = counts.get(ch, 0) + 1
+    length = len(token)
+    return -sum((cnt / length) * math.log2(cnt / length) for cnt in counts.values())
+
+
+def _is_high_entropy_secret(token: str) -> bool:
+    """Return True for >= 20-char mixed-class (>= 3 classes) tokens with entropy >= 4.0 bits/char."""
+    if len(token) < 20:
+        return False
+    classes = 0
+    if any(ch.islower() for ch in token):
+        classes += 1
+    if any(ch.isupper() for ch in token):
+        classes += 1
+    if any(ch.isdigit() for ch in token):
+        classes += 1
+    if any(not ch.isalnum() for ch in token):
+        classes += 1
+    return classes >= 3 and _shannon_entropy(token) >= 4.0
+
+
+def sanitize_proposal(
+    proposal: dict[str, Any],
+    blocklist: set[str],
+    tracked_files: set[str],
+    runtime_terms: set[str],
+) -> tuple[bool, str | None]:
+    """Deterministically screen a proposal for secrets, PII, entropy, attribution, and blocklisted terms."""
+    try:
+        fields = [
+            str(proposal.get("topic_slug", "")),
+            str(proposal.get("target_anchor", "")),
+            str(proposal.get("pattern_summary", "")),
+            str(proposal.get("root_cause", "")),
+            str(proposal.get("proposed_change", "")),
+            str(proposal.get("verification_cmd", "")),
+        ]
+        combined = "\n".join(fields)
+        for category, pattern in _SANITIZER_PATTERNS:
+            if pattern.search(combined):
+                return False, category
+
+        lowered = combined.lower()
+        for rterm in runtime_terms:
+            if len(rterm) >= 4 and rterm.lower() in lowered:
+                return False, "runtime_identity"
+
+        for bterm in blocklist:
+            if len(bterm) >= 4 and bterm.lower() in lowered:
+                return False, "blocklist_term"
+
+        for match in _ENTROPY_TOKEN_RE.findall(combined):
+            if match in tracked_files or any(match.startswith(t) for t in tracked_files):
+                continue
+            if _is_high_entropy_secret(match):
+                return False, "high_entropy_token"
+        return True, None
+    except Exception:
+        return False, "sanitizer_error"

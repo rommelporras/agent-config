@@ -714,5 +714,199 @@ class TestNormalizationCollapsingDetectorsAndScan(unittest.TestCase):
             self.assertLessEqual(len(payload["single_session_candidates"]), 2)
 
 
+class TestSchemaValidatorSanitizerAndBlocklist(unittest.TestCase):
+    """T3-schema & T4-sanitizer: closed schema, split-fragment secret/PII checks, and auto-blocklist."""
+
+    def setUp(self) -> None:
+        self.scanner = load_scanner_module()
+        self.tracked_files = {
+            "shared/AGENTS.md",
+            "antigravity/AGENTS.md",
+            "antigravity/skills/retro/SKILL.md",
+        }
+
+    def _valid_proposal(self, **overrides: Any) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "target_path": "antigravity/skills/retro/SKILL.md",
+            "target_anchor": "audit-dimensions",
+            "topic_slug": "duplicate-read-guidance",
+            "signal_class": "passive_waste",
+            "enforcement_level": "skill",
+            "estimated_always_on_token_delta": 0,
+            "ablation_offset_target": "",
+            "distinct_root_sessions": 3,
+            "surfaces_seen": ["desktop", "cli"],
+            "pattern_summary": "Repeated overlapping file reads occurred across multiple sessions before batching edits.",
+            "root_cause": "Guidance did not emphasize reading full target regions once for medium-sized files.",
+            "proposed_change": "Clarify section range batching guidance inside the skill audit dimensions.",
+            "verification_cmd": "python3 -m unittest discover -s tests -v",
+            "blind_verifier": "PASS",
+        }
+        base.update(overrides)
+        return base
+
+    def _valid_payload(self, proposal: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {
+            "schema_version": "1",
+            "sweep_id": "20261230-120000-abcdef01",
+            "contributing_sessions": ["desktop:" + "a" * 64],
+            "proposals": [proposal if proposal is not None else self._valid_proposal()],
+        }
+
+    def test_schema_validator_closed_fields_enums_and_verification_cmd(self) -> None:
+        valid = self.scanner.validate_proposals_schema(self._valid_payload(), self.tracked_files)
+        self.assertEqual(len(valid), 1)
+
+        # Allowed new skill / rule paths even if not yet tracked.
+        for allowed_new in (
+            ".agents/skills/new-helper/SKILL.md",
+            "shared/skills/new-shared/SKILL.md",
+            "antigravity/skills/new-agy/SKILL.md",
+            "antigravity/.agents/rules/new-rule.md",
+        ):
+            self.assertEqual(
+                len(
+                    self.scanner.validate_proposals_schema(
+                        self._valid_payload(self._valid_proposal(target_path=allowed_new)),
+                        self.tracked_files,
+                    )
+                ),
+                1,
+            )
+
+        bad_payloads: list[tuple[str, dict[str, Any]]] = [
+            ("unknown_top_key", {**self._valid_payload(), "extra": 1}),
+            ("unknown_proposal_key", self._valid_payload(self._valid_proposal(extra_field="x"))),
+            ("blind_verifier_not_pass", self._valid_payload(self._valid_proposal(blind_verifier="FAIL"))),
+            ("bad_topic_slug", self._valid_payload(self._valid_proposal(topic_slug="Bad_Slug!"))),
+            ("bad_signal_class", self._valid_payload(self._valid_proposal(signal_class="unknown"))),
+            ("bad_enforcement_level", self._valid_payload(self._valid_proposal(enforcement_level="hook"))),
+            ("bad_verification_prefix", self._valid_payload(self._valid_proposal(verification_cmd="rm -rf /tmp"))),
+            ("verification_semicolon", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat; id"))),
+            ("verification_and", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat && id"))),
+            ("verification_pipe", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat | cat"))),
+            ("verification_backtick", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat `id`"))),
+            ("verification_cmdsub", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat $(id)"))),
+            ("verification_redir", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat > out"))),
+            (
+                "missing_ablation_offset",
+                self._valid_payload(
+                    self._valid_proposal(estimated_always_on_token_delta=20, ablation_offset_target="")
+                ),
+            ),
+            (
+                "untracked_target",
+                self._valid_payload(self._valid_proposal(target_path="random/outside.md")),
+            ),
+            (
+                "blockquote",
+                self._valid_payload(self._valid_proposal(pattern_summary="> quoted transcript line here")),
+            ),
+            (
+                "long_quoted_span",
+                self._valid_payload(
+                    self._valid_proposal(pattern_summary='Saw "' + ("a" * 35) + '" in session.')
+                ),
+            ),
+            (
+                "long_code_fence",
+                self._valid_payload(
+                    self._valid_proposal(proposed_change="```\nl1\nl2\nl3\nl4\nl5\n```")
+                ),
+            ),
+            (
+                "url_in_text",
+                self._valid_payload(self._valid_proposal(root_cause="See https://example.com/path for details.")),
+            ),
+            (
+                "html_comment",
+                self._valid_payload(self._valid_proposal(proposed_change="Note <!-- hidden --> change.")),
+            ),
+            (
+                "granular_timestamp",
+                self._valid_payload(self._valid_proposal(pattern_summary="Failed repeatedly at 14:23 in session.")),
+            ),
+        ]
+        for label, payload in bad_payloads:
+            with self.subTest(case=label):
+                with self.assertRaises(ValueError):
+                    self.scanner.validate_proposals_schema(payload, self.tracked_files)
+
+    def test_sanitizer_catches_split_fragment_secrets_pii_entropy_and_attribution(self) -> None:
+        runtime_terms = {"janedoe", "workstation99", "j.doe@example.org"}
+        high_ent = "aB3$kL9@mN2#pQ7!rT5%xZ8&"
+        cases: list[tuple[str, str]] = [
+            ("private_key", "-----BEGIN " + "RSA " + "PRIVATE KEY-----"),
+            ("aws_key", "AK" + "IA" + "0123456789ABCDEF"),
+            ("gh_token", "gh" + "p_" + "A" * 36),
+            ("gl_token", "gl" + "pat-" + "b" * 22),
+            ("api_sk", "sk" + "-" + "c" * 24),
+            ("jwt", "eyJ" + "abcDEF123" + ".eyJ" + "xyz987654" + ".sig" + "123456789"),
+            ("env_assign", "DB_PASS" + "WORD=supersecret"),
+            ("secret_uri", "o" + "p://vault/item/key"),
+            ("email", "alice" + "@" + "corp-example.test"),
+            ("url", "ht" + "tps://internal.example.test/api"),
+            ("ipv4", "10." + "24." + "8." + "19"),
+            ("aws_arn", "arn:aws:" + "iam::123456789012:role/demo"),
+            ("account_id", "Account 123456" + "789012 had error"),
+            ("raw_uuid", "11111111-" + "2222-3333-4444-555555555555"),
+            ("home_path", "/ho" + "me/someuser/repo"),
+            ("users_path", "/Us" + "ers/someuser/repo"),
+            ("win_path", "C:\\Us" + "ers\\someuser\\repo"),
+            ("mnt_path", "/mnt/c/Us" + "ers/someuser/repo"),
+            ("runtime_user", "Mentioned janedoe in summary"),
+            ("runtime_host", "Observed on workstation99 node"),
+            ("forbidden_local", "Environment uses W" + "SL" + "2 bridge"),
+            ("entropy", f"Saw token {high_ent} inside output"),
+            ("ai_coauthor", "Co-" + "Authored-By: Helper Model"),
+            ("ai_generated", "Gen" + "erated by automated model"),
+        ]
+        for label, bad_text in cases:
+            with self.subTest(case=label):
+                proposal = self._valid_proposal(pattern_summary=bad_text)
+                ok, category = self.scanner.sanitize_proposal(
+                    proposal, set(), self.tracked_files, runtime_terms
+                )
+                self.assertFalse(ok, f"Expected sanitizer to reject {label}")
+                self.assertIsNotNone(category)
+                assert category is not None
+                self.assertNotIn(bad_text, category)
+
+        clean_ok, clean_cat = self.scanner.sanitize_proposal(
+            self._valid_proposal(), set(), self.tracked_files, runtime_terms
+        )
+        self.assertTrue(clean_ok)
+        self.assertIsNone(clean_cat)
+
+    def test_auto_blocklist_handles_missing_cli_settings_and_blocks_sibling_slugs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            home.mkdir()
+            fake_repo = root / "agent-config"
+            (fake_repo / ".local").mkdir(parents=True)
+            (fake_repo / ".env.local").write_text("AGY_PRIMARY_WORKSPACE=/work/acme-billing\n", encoding="utf-8")
+            (fake_repo / ".local" / "mcp_config.json").write_text(
+                json.dumps({"mcpServers": {"fs": {"args": ["/work/zephyr-portal"]}}}),
+                encoding="utf-8",
+            )
+            (fake_repo / ".local" / "privacy-blocklist.txt").write_text(
+                "# comment\n\nmeridian-core\n",
+                encoding="utf-8",
+            )
+            # Note: home/.gemini/antigravity-cli/settings.json intentionally absent (ENOENT).
+            blocklist = self.scanner.build_auto_blocklist(
+                {"/work/orion-payments/src/app.py", str(fake_repo / "shared/AGENTS.md")},
+                home,
+                fake_repo,
+            )
+            for slug in ("acme-billing", "zephyr-portal", "meridian-core", "orion-payments"):
+                self.assertIn(slug, blocklist)
+                proposal = self._valid_proposal(pattern_summary=f"Issue seen in {slug} pipeline.")
+                ok, category = self.scanner.sanitize_proposal(proposal, blocklist, self.tracked_files, set())
+                self.assertFalse(ok)
+                self.assertEqual(category, "blocklist_term")
+
+
 if __name__ == "__main__":
     unittest.main()
