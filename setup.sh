@@ -143,7 +143,7 @@ check_not_forbidden() {
   if [ -n "${AGENT_CONFIG_FORBIDDEN_PATHS:-}" ]; then
     local extra_item extra_rp
     local -a extra_items=()
-    IFS=':' read -r -a extra_items <<< "${AGENT_CONFIG_FORBIDDEN_PATHS}"
+    IFS=':' read -r -d '' -a extra_items < <(printf '%s\0' "${AGENT_CONFIG_FORBIDDEN_PATHS}")
     for extra_item in "${extra_items[@]}"; do
       [ -n "${extra_item}" ] || continue
       extra_rp="$(readlink -m "${extra_item}" 2>/dev/null || true)"
@@ -158,14 +158,10 @@ check_not_forbidden() {
 parse_harness_list() {
   local raw="$1"
   local source_label="$2"
-  local normalized
-  normalized="$(printf '%s' "${raw}" | tr ',' ' ')"
   local has_agy=false has_codex=false has_claude=false
   local token
   local -a tokens=()
-  set -f
-  IFS=$' \t' read -r -a tokens <<< "${normalized}"
-  set +f
+  IFS=$' \t\r\n,' read -r -d '' -a tokens < <(printf '%s\0' "${raw}")
   for token in "${tokens[@]}"; do
     [ -n "${token}" ] || continue
     case "${token}" in

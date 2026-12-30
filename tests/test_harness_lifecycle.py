@@ -354,7 +354,9 @@ class HarnessLifecycleTests(InstallerFixture):
         for args, env_ovr, file_text in [
             (["--dry-run", "--harnesses", "c*"], None, None),
             (["--dry-run", "--harnesses", "a*"], None, None),
+            (["--dry-run", "--harnesses", "antigravity\nbogus"], None, None),
             (["--dry-run"], {"ACTIVE_HARNESSES": "c*"}, None),
+            (["--dry-run"], {"ACTIVE_HARNESSES": "antigravity\nbogus"}, None),
             (["--dry-run"], None, 'ACTIVE_HARNESSES="c*"\n'),
         ]:
             env_file = local_dir / "harnesses.env"
