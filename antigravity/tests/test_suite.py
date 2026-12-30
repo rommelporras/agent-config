@@ -153,6 +153,7 @@ SKILL_FRONTMATTER_SCHEMA = {
     "properties": {
         "name": {"type": "string", "pattern": r"^[a-z0-9-]+$"},
         "description": {"type": "string", "minLength": 10},
+        "disable-model-invocation": {"type": "boolean"},
     },
     "additionalProperties": True,
 }
@@ -298,6 +299,70 @@ def validate_rule_budget_override(
         )
     if today_utc > expires_on:
         raise AssertionError(f"rule-budget-override expired on {expires_on} (today UTC: {today_utc})")
+
+
+def validate_skill_file(skill_name: str, skill_path: Path) -> None:
+    """Validate skill file size, YAML frontmatter schema, name match, and minimum body length."""
+    size = skill_path.stat().st_size
+    if size > 15000:
+        raise AssertionError(f"Skill file exceeds 15,000 bytes ({size}): {skill_path}")
+    frontmatter, body = parse_frontmatter(skill_path.read_text(encoding="utf-8"))
+    if frontmatter is None:
+        raise AssertionError(f"Missing frontmatter in {skill_path}")
+    jsonschema.validate(instance=frontmatter, schema=SKILL_FRONTMATTER_SCHEMA)
+    if frontmatter["name"] != skill_name:
+        raise AssertionError(f"Skill frontmatter name {frontmatter['name']!r} != dir {skill_name!r} in {skill_path}")
+    min_body = 50 if skill_name == "in-your-own-words" else 100
+    if len(body.strip()) <= min_body:
+        raise AssertionError(f"Skill body too short (<= {min_body} chars) in {skill_path}")
+
+
+def validate_markdown_and_privacy_hygiene(
+    monorepo_root: Path,
+    md_files: List[Path],
+    scan_targets: List[Tuple[Path, str]],
+) -> None:
+    """Validate balanced fences, relative links inside monorepo_root, and public-repo privacy patterns."""
+    resolved_root = monorepo_root.resolve()
+    for md_path in md_files:
+        text = md_path.read_text(encoding="utf-8")
+        ticks = re.findall(r"^\s*```", text, re.MULTILINE)
+        if len(ticks) % 2 != 0:
+            raise AssertionError(f"Unbalanced code blocks in {md_path}")
+        for _, target in extract_markdown_links(text):
+            if target.startswith(("http://", "https://", "#")):
+                continue
+            clean = target.split("#")[0]
+            if not clean:
+                continue
+            resolved = (md_path.parent / clean).resolve()
+            resolved.relative_to(resolved_root)
+            if not resolved.exists():
+                raise AssertionError(f"Broken link in {md_path}: {target} -> {resolved}")
+
+    user = getpass.getuser()
+    host = socket.gethostname()
+    secret_res = [
+        re.compile(r"-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY-----"),
+        re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+        re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,}\b"),
+        re.compile(r"\bglpat-[0-9a-zA-Z\-_]{20,}\b"),
+    ]
+    for base_dir, rel in scan_targets:
+        path = base_dir / rel
+        if path.is_symlink():
+            content = os.readlink(path)
+        elif path.is_file():
+            content = path.read_text(encoding="utf-8")
+        else:
+            continue
+        for pat in secret_res:
+            if pat.search(content) is not None:
+                raise AssertionError(f"Secret pattern leaked in {rel}")
+        if user and user not in ("root", "nobody") and f"/home/{user}" in content:
+            raise AssertionError(f"Hardcoded user home path in {rel}")
+        if host and host not in ("localhost", "localhost.localdomain", "sandbox") and host in content:
+            raise AssertionError(f"Hardcoded local hostname in {rel}")
 
 
 def extract_markdown_links(markdown_text: str) -> List[Tuple[str, str]]:
@@ -1390,20 +1455,25 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             self.assertTrue(ref_link.is_symlink())
             self.assertEqual(os.readlink(ref_link), "../../references")
             self.assertTrue((ref_link / "stack-naming-and-layout.md").is_file())
-        skill_paths = [
-            (skill_name, PROJECT_ROOT / "skills" / skill_name / "SKILL.md")
-            for skill_name in skill_dirs
-        ] + [
-            (skill_name, MONOREPO_ROOT / "shared" / "skills" / skill_name / "SKILL.md")
-            for skill_name in shared_skill_dirs
-        ]
+        repo_local_skills_dir = MONOREPO_ROOT / ".agents" / "skills"
+        repo_local_skill_paths = (
+            [(p.parent.name, p) for p in sorted(repo_local_skills_dir.glob("*/SKILL.md"))]
+            if repo_local_skills_dir.is_dir()
+            else []
+        )
+        skill_paths = (
+            [
+                (skill_name, PROJECT_ROOT / "skills" / skill_name / "SKILL.md")
+                for skill_name in skill_dirs
+            ]
+            + [
+                (skill_name, MONOREPO_ROOT / "shared" / "skills" / skill_name / "SKILL.md")
+                for skill_name in shared_skill_dirs
+            ]
+            + repo_local_skill_paths
+        )
         for skill_name, skill_path in skill_paths:
-            self.assertLessEqual(skill_path.stat().st_size, 15000)
-            sfm, sbody = parse_frontmatter(skill_path.read_text(encoding="utf-8"))
-            self.assertIsNotNone(sfm, f"Missing frontmatter in {skill_path}")
-            jsonschema.validate(instance=sfm, schema=SKILL_FRONTMATTER_SCHEMA)
-            self.assertEqual(sfm["name"], skill_name)
-            self.assertGreater(len(sbody.strip()), 50 if skill_name == "in-your-own-words" else 100)
+            validate_skill_file(skill_name, skill_path)
 
         for ref_path in (
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/linux-fs-toctou.md",
@@ -1451,30 +1521,10 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             + sorted((PROJECT_ROOT / "skills").glob("*/references/*.md"))
             + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/SKILL.md"))
             + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/references/*.md"))
+            + sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/SKILL.md"))
+            + sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/references/*.md"))
+            + sorted((MONOREPO_ROOT / "docs").rglob("*.md"))
         )
-        for md_path in md_files:
-            text = md_path.read_text(encoding="utf-8")
-            ticks = re.findall(r"^```", text, re.MULTILINE)
-            self.assertEqual(len(ticks) % 2, 0, f"Unbalanced code blocks in {md_path}")
-            for _, target in extract_markdown_links(text):
-                if target.startswith(("http://", "https://", "#")):
-                    continue
-                clean = target.split("#")[0]
-                if not clean:
-                    continue
-                resolved = (md_path.parent / clean).resolve()
-                resolved.relative_to(MONOREPO_ROOT)
-                self.assertTrue(resolved.exists(), f"Broken link in {md_path}: {target} -> {resolved}")
-
-        # Scan all tracked files for secret patterns or leaked local user/host identifiers
-        user = getpass.getuser()
-        host = socket.gethostname()
-        secret_res = [
-            re.compile(r"-----BEGIN (?:[A-Z0-9_-]+ )?PRIVATE KEY-----"),
-            re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-            re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{36,}\b"),
-            re.compile(r"\bglpat-[0-9a-zA-Z\-_]{20,}\b"),
-        ]
         tracked = subprocess.run(
             ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
             cwd=PROJECT_ROOT,
@@ -1486,8 +1536,8 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         self.assertNotIn(".agents/hooks.json", tracked_paths)
         self.assertNotIn(".agents/mcp_config.json", tracked_paths)
 
-        shared_tracked = subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "shared"],
+        root_extra_tracked = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "shared", ".agents/skills", "docs"],
             cwd=MONOREPO_ROOT,
             capture_output=True,
             text=True,
@@ -1497,22 +1547,59 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         scan_targets = [
             (PROJECT_ROOT, rel) for rel in sorted(tracked_paths)
         ] + [
-            (MONOREPO_ROOT, rel) for rel in sorted(shared_tracked.stdout.splitlines())
+            (MONOREPO_ROOT, rel) for rel in sorted(root_extra_tracked.stdout.splitlines())
         ]
-        for base_dir, rel in scan_targets:
-            p = base_dir / rel
-            if p.is_symlink():
-                content = os.readlink(p)
-            elif p.is_file():
-                content = p.read_text(encoding="utf-8")
-            else:
-                continue
-            for pat in secret_res:
-                self.assertIsNone(pat.search(content), f"Secret pattern leaked in {rel}")
-            if user and user not in ("root", "nobody"):
-                self.assertNotIn(f"/home/{user}", content, f"Hardcoded user home path in {rel}")
-            if host and host not in ("localhost", "localhost.localdomain", "sandbox"):
-                self.assertNotIn(host, content, f"Hardcoded local hostname in {rel}")
+        validate_markdown_and_privacy_hygiene(MONOREPO_ROOT, md_files, scan_targets)
+
+    def test_skill_and_doc_hygiene_helpers_reject_invalid_fixtures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad_disable = root / ".agents" / "skills" / "bad-disable" / "SKILL.md"
+            bad_disable.parent.mkdir(parents=True)
+            bad_disable.write_text(
+                "---\nname: bad-disable\ndescription: Valid length description text.\ndisable-model-invocation: \"yes\"\n---\n\n"
+                + ("Body text. " * 20),
+                encoding="utf-8",
+            )
+            with self.assertRaises((AssertionError, jsonschema.ValidationError)):
+                validate_skill_file("bad-disable", bad_disable)
+
+            missing_desc = root / ".agents" / "skills" / "missing-desc" / "SKILL.md"
+            missing_desc.parent.mkdir(parents=True)
+            missing_desc.write_text(
+                "---\nname: missing-desc\n---\n\n" + ("Body text. " * 20),
+                encoding="utf-8",
+            )
+            with self.assertRaises((AssertionError, jsonschema.ValidationError)):
+                validate_skill_file("missing-desc", missing_desc)
+
+            oversized = root / ".agents" / "skills" / "oversized" / "SKILL.md"
+            oversized.parent.mkdir(parents=True)
+            oversized.write_text(
+                "---\nname: oversized\ndescription: Oversized skill description.\n---\n\n" + ("x" * 15001),
+                encoding="utf-8",
+            )
+            with self.assertRaises(AssertionError):
+                validate_skill_file("oversized", oversized)
+
+            docs_dir = root / "docs"
+            docs_dir.mkdir(parents=True)
+
+            unbalanced = docs_dir / "unbalanced.md"
+            unbalanced.write_text("# Doc\n```bash\necho hi\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                validate_markdown_and_privacy_hygiene(root, [unbalanced], [])
+
+            broken_link = docs_dir / "broken-link.md"
+            broken_link.write_text("# Doc\nSee [missing](does-not-exist.md).\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                validate_markdown_and_privacy_hygiene(root, [broken_link], [])
+
+            leaked_secret = docs_dir / "secret.md"
+            fake_key = "AK" + "IA" + "0" * 16
+            leaked_secret.write_text(f"# Doc\n{fake_key}\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                validate_markdown_and_privacy_hygiene(root, [], [(root, "docs/secret.md")])
 
 
 class TestSetupAndZeroPollution(unittest.TestCase):
