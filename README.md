@@ -44,6 +44,7 @@ Useful commands:
 ```text
 agent-config/
 ├── setup.sh                # Cross-harness installer (--dry-run, --check, --harnesses, --rollback)
+├── scripts/setup/          # Modular libraries sourced by setup.sh
 ├── harnesses.env.example   # Template for gitignored .local/harnesses.env
 ├── shared/
 │   ├── AGENTS.md           # Global engineering, naming, testing, and security standards
