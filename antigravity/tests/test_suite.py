@@ -30,7 +30,8 @@ MAX_GLOBAL_RULE_TOKENS = 3300
 MAX_COMBINED_RULE_TOKENS = 4000
 MAX_OVERRIDE_DAYS = 90
 
-OVERRIDE_COMMENT_RE = re.compile(r"<!--\s*rule-budget-override:\s*(\{.*?\})\s*-->", re.DOTALL)
+OVERRIDE_COMMENT_RE = re.compile(r"<!--\s*rule-budget-override:\s*(.*?)\s*-->", re.DOTALL)
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 PR_REF_RE = re.compile(r"^(?:PR\s+)?#\d+$")
 REQUIRED_REJECTED_ALTERNATIVES = ("mechanical_check", "on_demand_skill", "model_decision_rule")
 PLACEHOLDER_VALUES = {"tbd", "todo", "n/a", "na", "none", "placeholder"}
@@ -285,11 +286,17 @@ def validate_rule_budget_override(
                 f"rejected_alternatives.{alt_key} must be a substantive non-placeholder explanation (>= 20 chars)"
             )
 
-    try:
-        approved_on = datetime.date.fromisoformat(str(payload.get("approved_on", "")))
-        expires_on = datetime.date.fromisoformat(str(payload.get("expires_on", "")))
-    except ValueError as exc:
-        raise AssertionError(f"Invalid ISO date in rule-budget-override: {exc}") from exc
+    parsed_dates: Dict[str, datetime.date] = {}
+    for date_key in ("approved_on", "expires_on"):
+        raw_date = payload.get(date_key)
+        if not isinstance(raw_date, str) or not ISO_DATE_RE.match(raw_date):
+            raise AssertionError(f"Invalid ISO date {date_key}: {raw_date!r} (expected YYYY-MM-DD)")
+        try:
+            parsed_dates[date_key] = datetime.date.fromisoformat(raw_date)
+        except ValueError as exc:
+            raise AssertionError(f"Invalid ISO date in rule-budget-override: {exc}") from exc
+    approved_on = parsed_dates["approved_on"]
+    expires_on = parsed_dates["expires_on"]
 
     if expires_on < approved_on:
         raise AssertionError(f"expires_on ({expires_on}) precedes approved_on ({approved_on})")
@@ -301,8 +308,13 @@ def validate_rule_budget_override(
         raise AssertionError(f"rule-budget-override expired on {expires_on} (today UTC: {today_utc})")
 
 
-def validate_skill_file(skill_name: str, skill_path: Path) -> None:
-    """Validate skill file size, YAML frontmatter schema, name match, and minimum body length."""
+def validate_skill_file(skill_name: str, skill_path: Path, monorepo_root: Path) -> None:
+    """Validate skill file confinement, size, YAML frontmatter schema, name match, and minimum body length."""
+    resolved_root = monorepo_root.resolve()
+    try:
+        skill_path.resolve().relative_to(resolved_root)
+    except ValueError as exc:
+        raise AssertionError(f"Skill file escapes repository root: {skill_path}") from exc
     size = skill_path.stat().st_size
     if size > 15000:
         raise AssertionError(f"Skill file exceeds 15,000 bytes ({size}): {skill_path}")
@@ -325,6 +337,10 @@ def validate_markdown_and_privacy_hygiene(
     """Validate balanced fences, relative links inside monorepo_root, and public-repo privacy patterns."""
     resolved_root = monorepo_root.resolve()
     for md_path in md_files:
+        try:
+            md_path.resolve().relative_to(resolved_root)
+        except ValueError as exc:
+            raise AssertionError(f"Markdown file escapes repository root: {md_path}") from exc
         text = md_path.read_text(encoding="utf-8")
         ticks = re.findall(r"^\s*```", text, re.MULTILINE)
         if len(ticks) % 2 != 0:
@@ -336,7 +352,10 @@ def validate_markdown_and_privacy_hygiene(
             if not clean:
                 continue
             resolved = (md_path.parent / clean).resolve()
-            resolved.relative_to(resolved_root)
+            try:
+                resolved.relative_to(resolved_root)
+            except ValueError as exc:
+                raise AssertionError(f"Link escapes repository root in {md_path}: {target} -> {resolved}") from exc
             if not resolved.exists():
                 raise AssertionError(f"Broken link in {md_path}: {target} -> {resolved}")
 
@@ -1312,12 +1331,72 @@ class TestRuleBudgetOverrideContract(unittest.TestCase):
                 4150,
                 datetime.date(2027, 3, 30),
             ),
+            ("malformed_json", "<!-- rule-budget-override: {bad json -->\n", 3400, 4150, today),
+            (
+                "malformed_plus_valid_comment",
+                f"<!-- rule-budget-override: not-json -->\n<!-- rule-budget-override: {valid_json} -->\n",
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "bool_global_cap",
+                make_doc(lambda d: d.update(approved_global_cap=True)),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "bool_combined_cap",
+                make_doc(lambda d: d.update(approved_combined_cap=True)),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "missing_rejected_alt_key",
+                make_doc(lambda d: d["rejected_alternatives"].pop("mechanical_check")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "week_iso_date",
+                make_doc(lambda d: d.update(approved_on="2026-W53-2")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "compact_iso_date",
+                make_doc(lambda d: d.update(approved_on="20261229", expires_on="20270329")),
+                3400,
+                4150,
+                today,
+            ),
+            (
+                "invalid_calendar_date",
+                make_doc(lambda d: d.update(approved_on="2026-02-30")),
+                3400,
+                4150,
+                today,
+            ),
         ]
 
         for name, doc, g_cap, c_cap, check_date in invalid_cases:
             with self.subTest(case=name):
                 with self.assertRaises(AssertionError):
                     validate_rule_budget_override(doc, g_cap, c_cap, check_date)
+
+        # Boundary equalities must be accepted.
+        same_day_doc = make_doc(lambda d: d.update(approved_on="2026-12-29", expires_on="2026-12-29"))
+        validate_rule_budget_override(same_day_doc, 3400, 4150, datetime.date(2026, 12, 29))
+        validate_rule_budget_override(
+            f"<!-- rule-budget-override: {valid_json} -->\n",
+            3400,
+            4150,
+            datetime.date(2027, 3, 29),
+        )
 
 
 class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
@@ -1473,7 +1552,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             + repo_local_skill_paths
         )
         for skill_name, skill_path in skill_paths:
-            validate_skill_file(skill_name, skill_path)
+            validate_skill_file(skill_name, skill_path, MONOREPO_ROOT)
 
         for ref_path in (
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/linux-fs-toctou.md",
@@ -1562,7 +1641,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises((AssertionError, jsonschema.ValidationError)):
-                validate_skill_file("bad-disable", bad_disable)
+                validate_skill_file("bad-disable", bad_disable, root)
 
             missing_desc = root / ".agents" / "skills" / "missing-desc" / "SKILL.md"
             missing_desc.parent.mkdir(parents=True)
@@ -1571,7 +1650,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises((AssertionError, jsonschema.ValidationError)):
-                validate_skill_file("missing-desc", missing_desc)
+                validate_skill_file("missing-desc", missing_desc, root)
 
             oversized = root / ".agents" / "skills" / "oversized" / "SKILL.md"
             oversized.parent.mkdir(parents=True)
@@ -1580,7 +1659,7 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
                 encoding="utf-8",
             )
             with self.assertRaises(AssertionError):
-                validate_skill_file("oversized", oversized)
+                validate_skill_file("oversized", oversized, root)
 
             docs_dir = root / "docs"
             docs_dir.mkdir(parents=True)
@@ -1600,6 +1679,27 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             leaked_secret.write_text(f"# Doc\n{fake_key}\n", encoding="utf-8")
             with self.assertRaises(AssertionError):
                 validate_markdown_and_privacy_hygiene(root, [], [(root, "docs/secret.md")])
+
+            with tempfile.TemporaryDirectory() as outside_tmp:
+                outside_dir = Path(outside_tmp)
+                outside_skill = outside_dir / "outside-skill.md"
+                outside_skill.write_text(
+                    "---\nname: symlink-skill\ndescription: Valid outside skill description.\n---\n\n"
+                    + ("Body text. " * 20),
+                    encoding="utf-8",
+                )
+                linked_skill = root / ".agents" / "skills" / "symlink-skill" / "SKILL.md"
+                linked_skill.parent.mkdir(parents=True)
+                linked_skill.symlink_to(outside_skill)
+                with self.assertRaises(AssertionError):
+                    validate_skill_file("symlink-skill", linked_skill, root)
+
+                outside_doc = outside_dir / "outside.md"
+                outside_doc.write_text("# Outside doc\n", encoding="utf-8")
+                linked_doc = docs_dir / "linked.md"
+                linked_doc.symlink_to(outside_doc)
+                with self.assertRaises(AssertionError):
+                    validate_markdown_and_privacy_hygiene(root, [linked_doc], [])
 
 
 class TestSetupAndZeroPollution(unittest.TestCase):
