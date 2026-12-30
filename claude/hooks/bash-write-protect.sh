@@ -119,12 +119,17 @@ is_sensitive_path() {
   target=$(normalize_path "$1")
   local base
   [[ -z "$target" ]] && return 1
+  case "$target" in
+    */.aws/credentials|.aws/credentials|*/.ssh/*|.ssh/*|*/.claude/hooks/*|.claude/hooks/*)
+      return 0
+      ;;
+  esac
   base="${target##*/}"
   case "$base" in
     .env.example|.env.template)
       return 1
       ;;
-    .env|.env.*|*.pem|credentials.json|.credentials.json|id_rsa|id_ed25519|id_ecdsa)
+    .env|.env.*|*.pem|*.key|credentials.json|.credentials.json|.git-credentials|id_rsa|id_ed25519|id_ecdsa|authorized_keys)
       return 0
       ;;
   esac
@@ -146,12 +151,20 @@ is_root_or_home_target() {
   local raw="$1"
   local norm
   local tilde='~'
+  local home_clean="${HOME%/}"
   norm=$(normalize_path "$raw")
   case "$norm" in
     /|/.|/..|/\*|"$tilde"|"$tilde/"\*|\$HOME|\$\{HOME\}|\$HOME/\*|\$\{HOME\}/\*)
       return 0
       ;;
   esac
+  if [[ -n "$home_clean" && "$home_clean" != "/" ]]; then
+    case "$norm" in
+      "$home_clean"|"$home_clean/"\*)
+        return 0
+        ;;
+    esac
+  fi
   return 1
 }
 
@@ -400,6 +413,9 @@ check_segment() {
           if is_dangerous_device_path "$of_val"; then
             block_msg "Destructive dd device operation '$arg' is blocked."
           fi
+          if is_sensitive_path "$of_val"; then
+            block_msg "dd writes to sensitive file '$of_val'. Edit this file manually in your terminal."
+          fi
         fi
         pos=$((pos + 1))
       done
@@ -449,19 +465,44 @@ check_segment() {
       local want_cmd=0
       while [[ $pos -lt ${#tokens[@]} ]]; do
         local arg="${tokens[$pos]}"
-        if [[ $want_cmd -eq 1 ]]; then
-          analyze_command_string "$arg" $((DEPTH + 1))
-          break
-        fi
-        if [[ "$arg" == "-c" ]] || { [[ "$arg" == -* && "$arg" != --* ]] && [[ "$arg" == *c* ]]; }; then
-          want_cmd=1
-        elif [[ "$arg" == "--" ]]; then
-          break
-        elif [[ "$arg" != -* ]]; then
-          break
-        fi
-        pos=$((pos + 1))
+        case "$arg" in
+          --)
+            pos=$((pos + 1))
+            break
+            ;;
+          --rcfile|--init-file)
+            pos=$((pos + 2))
+            continue
+            ;;
+          --*)
+            pos=$((pos + 1))
+            continue
+            ;;
+          [-+]?*)
+            local prefix_ch="${arg:0:1}"
+            local opt_idx=1
+            local opt_len=${#arg}
+            local extra_skip=0
+            while [[ $opt_idx -lt $opt_len ]]; do
+              local och="${arg:$opt_idx:1}"
+              if [[ "$prefix_ch" == "-" && "$och" == "c" ]]; then
+                want_cmd=1
+              elif [[ "$och" == "o" || "$och" == "O" ]]; then
+                extra_skip=$((extra_skip + 1))
+              fi
+              opt_idx=$((opt_idx + 1))
+            done
+            pos=$((pos + 1 + extra_skip))
+            continue
+            ;;
+          *)
+            break
+            ;;
+        esac
       done
+      if [[ $want_cmd -eq 1 && $pos -lt ${#tokens[@]} ]]; then
+        analyze_command_string "${tokens[$pos]}" $((DEPTH + 1))
+      fi
       ;;
     eval)
       if [[ $pos -lt ${#tokens[@]} ]]; then
@@ -533,6 +574,161 @@ analyze_command_string() {
         current+="$next"
         i=$((i + 2))
         continue
+      elif [[ "$ch" == "$" && "$next" == "(" ]]; then
+        # Extract double-quoted $(...) command substitution and inspect recursively.
+        # Tracks quotes, # comments, and case/in/)/;;/esac patterns so ')' does not close early.
+        local sub_i=$((i + 2))
+        local sub_depth=1
+        local sub_quote=""
+        local sub_cmd=""
+        local sub_word=""
+        local sub_prev_delim=1
+        local case_depth=0
+        local in_case_pat=0
+        local awaiting_case_in=0
+        while [[ $sub_i -lt $len && $sub_depth -gt 0 ]]; do
+          local sc="${str:$sub_i:1}"
+          local sn=""
+          if [[ $((sub_i + 1)) -lt $len ]]; then
+            sn="${str:$((sub_i + 1)):1}"
+          fi
+          if [[ "$sub_quote" == "'" ]]; then
+            [[ "$sc" == "'" ]] && sub_quote=""
+            sub_cmd+="$sc"
+            sub_i=$((sub_i + 1))
+            sub_prev_delim=0
+          elif [[ "$sub_quote" == '"' ]]; then
+            if [[ "$sc" == "\\" && -n "$sn" ]]; then
+              sub_cmd+="${sc}${sn}"
+              sub_i=$((sub_i + 2))
+            else
+              [[ "$sc" == '"' ]] && sub_quote=""
+              sub_cmd+="$sc"
+              sub_i=$((sub_i + 1))
+            fi
+            sub_prev_delim=0
+          else
+            if [[ "$sc" == "#" && $sub_prev_delim -eq 1 ]]; then
+              while [[ $sub_i -lt $len && "${str:$sub_i:1}" != $'\n' ]]; do
+                sub_cmd+="${str:$sub_i:1}"
+                sub_i=$((sub_i + 1))
+              done
+              continue
+            fi
+            if [[ "$sc" == "\\" && -n "$sn" ]]; then
+              sub_word=""
+              sub_cmd+="${sc}${sn}"
+              sub_i=$((sub_i + 2))
+              sub_prev_delim=0
+            elif [[ "$sc" == "'" || "$sc" == '"' ]]; then
+              sub_word=""
+              sub_quote="$sc"
+              sub_cmd+="$sc"
+              sub_i=$((sub_i + 1))
+              sub_prev_delim=0
+            elif [[ "$sc" =~ [A-Za-z0-9_] ]]; then
+              sub_word+="$sc"
+              sub_cmd+="$sc"
+              sub_i=$((sub_i + 1))
+              sub_prev_delim=0
+            else
+              if [[ -n "$sub_word" ]]; then
+                case "$sub_word" in
+                  "case")
+                    case_depth=$((case_depth + 1))
+                    awaiting_case_in=1
+                    ;;
+                  "in")
+                    if [[ $awaiting_case_in -eq 1 && $case_depth -gt 0 ]]; then
+                      awaiting_case_in=0
+                      in_case_pat=1
+                    fi
+                    ;;
+                  "esac")
+                    if [[ $case_depth -gt 0 ]]; then
+                      case_depth=$((case_depth - 1))
+                      in_case_pat=0
+                      awaiting_case_in=0
+                    fi
+                    ;;
+                esac
+                sub_word=""
+              fi
+              if [[ "$sc" == ";" && "$sn" == ";" && $case_depth -gt 0 ]]; then
+                in_case_pat=1
+                sub_cmd+=";;"
+                sub_i=$((sub_i + 2))
+                sub_prev_delim=1
+                continue
+              elif [[ "$sc" == ";" && "$sn" == "&" && $case_depth -gt 0 ]]; then
+                in_case_pat=1
+                sub_cmd+=";&"
+                sub_i=$((sub_i + 2))
+                sub_prev_delim=1
+                continue
+              elif [[ "$sc" == "(" ]]; then
+                if [[ $in_case_pat -eq 0 ]]; then
+                  sub_depth=$((sub_depth + 1))
+                fi
+                sub_cmd+="$sc"
+                sub_i=$((sub_i + 1))
+                sub_prev_delim=1
+              elif [[ "$sc" == ")" ]]; then
+                if [[ $in_case_pat -eq 1 ]]; then
+                  in_case_pat=0
+                  sub_cmd+="$sc"
+                else
+                  sub_depth=$((sub_depth - 1))
+                  if [[ $sub_depth -gt 0 ]]; then
+                    sub_cmd+="$sc"
+                  fi
+                fi
+                sub_i=$((sub_i + 1))
+                sub_prev_delim=1
+              else
+                sub_cmd+="$sc"
+                if [[ "$sc" == " " || "$sc" == $'\t' || "$sc" == $'\n' || "$sc" == $'\r' || "$sc" == ";" || "$sc" == "|" || "$sc" == "&" ]]; then
+                  sub_prev_delim=1
+                else
+                  sub_prev_delim=0
+                fi
+                sub_i=$((sub_i + 1))
+              fi
+            fi
+          fi
+        done
+        if [[ -n "$sub_cmd" ]]; then
+          analyze_command_string "$sub_cmd" $((DEPTH + 1))
+        fi
+        current+="\$(${sub_cmd})"
+        i=$sub_i
+        continue
+      elif [[ "$ch" == '`' ]]; then
+        local bt_i=$((i + 1))
+        local bt_cmd=""
+        while [[ $bt_i -lt $len ]]; do
+          local bc="${str:$bt_i:1}"
+          local bn=""
+          if [[ $((bt_i + 1)) -lt $len ]]; then
+            bn="${str:$((bt_i + 1)):1}"
+          fi
+          if [[ "$bc" == "\\" && -n "$bn" ]]; then
+            bt_cmd+="$bn"
+            bt_i=$((bt_i + 2))
+          elif [[ "$bc" == '`' ]]; then
+            bt_i=$((bt_i + 1))
+            break
+          else
+            bt_cmd+="$bc"
+            bt_i=$((bt_i + 1))
+          fi
+        done
+        if [[ -n "$bt_cmd" ]]; then
+          analyze_command_string "$bt_cmd" $((DEPTH + 1))
+        fi
+        current+="\`${bt_cmd}\`"
+        i=$bt_i
+        continue
       else
         current+="$ch"
         i=$((i + 1))
@@ -588,6 +784,33 @@ analyze_command_string() {
           has_token=1
           i=$((i + 1))
         fi
+        ;;
+      '`')
+        local bt_i=$((i + 1))
+        local bt_cmd=""
+        while [[ $bt_i -lt $len ]]; do
+          local bc="${str:$bt_i:1}"
+          local bn=""
+          if [[ $((bt_i + 1)) -lt $len ]]; then
+            bn="${str:$((bt_i + 1)):1}"
+          fi
+          if [[ "$bc" == "\\" && -n "$bn" ]]; then
+            bt_cmd+="$bn"
+            bt_i=$((bt_i + 2))
+          elif [[ "$bc" == '`' ]]; then
+            bt_i=$((bt_i + 1))
+            break
+          else
+            bt_cmd+="$bc"
+            bt_i=$((bt_i + 1))
+          fi
+        done
+        if [[ -n "$bt_cmd" ]]; then
+          analyze_command_string "$bt_cmd" $((DEPTH + 1))
+        fi
+        current+="\`${bt_cmd}\`"
+        has_token=1
+        i=$bt_i
         ;;
       "'"|'"')
         quote="$ch"

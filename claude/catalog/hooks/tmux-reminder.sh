@@ -8,7 +8,7 @@ INPUT=$(cat)
 CMD=$(echo "$INPUT" | jq -r '.tool_input.command // ""' 2>/dev/null || echo "")
 
 # Only warn if not already in tmux
-if [ -n "$TMUX" ]; then
+if [ -n "${TMUX:-}" ]; then
   echo "$INPUT"
   exit 0
 fi

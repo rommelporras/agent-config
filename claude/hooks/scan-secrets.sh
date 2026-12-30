@@ -43,7 +43,7 @@ check "private key" '-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-
 check "AWS access key" '(AKIA|ASIA)[0-9A-Z]{16}'
 
 # GitHub personal access tokens (classic and fine-grained)
-check "GitHub token" 'gh[pousr]_[A-Za-z0-9]{36,255}'
+check "GitHub token" '(gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})'
 
 # GitLab personal access tokens
 check "GitLab token" 'glpat-[A-Za-z0-9_-]{6,}'

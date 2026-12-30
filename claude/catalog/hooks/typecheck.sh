@@ -38,12 +38,12 @@ if [ -z "$TSCONFIG_DIR" ]; then
 fi
 
 # Run tsc and filter to only the edited file's errors
-TSC_BIN="$TSCONFIG_DIR/node_modules/.bin/tsc"
-if [ ! -x "$TSC_BIN" ]; then
-  TSC_BIN="npx tsc"
+TSC_CMD=("$TSCONFIG_DIR/node_modules/.bin/tsc")
+if [ ! -x "${TSC_CMD[0]}" ]; then
+  TSC_CMD=("npx" "tsc")
 fi
 
-ERRORS=$($TSC_BIN --noEmit --pretty false 2>&1 || true)
+ERRORS=$("${TSC_CMD[@]}" --project "$TSCONFIG_DIR/tsconfig.json" --noEmit --pretty false 2>&1 || true)
 
 # Filter to lines mentioning the edited file
 BASENAME=$(basename "$FILE_PATH")

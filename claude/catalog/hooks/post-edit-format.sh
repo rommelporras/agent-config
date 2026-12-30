@@ -15,11 +15,11 @@ fi
 EXT="${FILE_PATH##*.}"
 
 format_js_ts() {
-  local dir
-  dir=$(dirname "$FILE_PATH")
+  local dir parent
+  dir="$(CDPATH="" cd -- "$(dirname "$FILE_PATH")" && pwd -P)"
 
   # Walk up to find project root with formatter config
-  while [ "$dir" != "/" ]; do
+  while true; do
     # Check for Biome
     if [ -f "$dir/biome.json" ] || [ -f "$dir/biome.jsonc" ]; then
       if command -v biome &>/dev/null; then
@@ -40,7 +40,11 @@ format_js_ts() {
       return
     fi
 
-    dir=$(dirname "$dir")
+    parent="$(dirname "$dir")"
+    if [ "$parent" = "$dir" ]; then
+      break
+    fi
+    dir="$parent"
   done
 }
 
