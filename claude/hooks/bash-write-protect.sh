@@ -119,17 +119,17 @@ is_sensitive_path() {
   target=$(normalize_path "$1")
   local base
   [[ -z "$target" ]] && return 1
+  case "$target" in
+    */.aws/credentials|.aws/credentials|*/.ssh/*|.ssh/*|*/.claude/hooks/*|.claude/hooks/*)
+      return 0
+      ;;
+  esac
   base="${target##*/}"
   case "$base" in
     .env.example|.env.template)
       return 1
       ;;
     .env|.env.*|*.pem|*.key|credentials.json|.credentials.json|.git-credentials|id_rsa|id_ed25519|id_ecdsa|authorized_keys)
-      return 0
-      ;;
-  esac
-  case "$target" in
-    */.aws/credentials|.aws/credentials|*/.ssh/*|.ssh/*|*/.claude/hooks/*|.claude/hooks/*)
       return 0
       ;;
   esac
@@ -470,32 +470,42 @@ check_segment() {
           break
         fi
         case "$arg" in
-          -o|+o|--rcfile|--init-file)
+          --)
+            pos=$((pos + 1))
+            if [[ $want_cmd -eq 1 && $pos -lt ${#tokens[@]} ]]; then
+              analyze_command_string "${tokens[$pos]}" $((DEPTH + 1))
+            fi
+            break
+            ;;
+          --rcfile|--init-file)
             pos=$((pos + 2))
             continue
             ;;
-          --rcfile=*|--init-file=*)
+          --*)
             pos=$((pos + 1))
             continue
             ;;
-          -c)
-            want_cmd=1
-            ;;
-          --)
-            break
-            ;;
-          --*)
-            ;;
-          -*)
-            if [[ "$arg" == *c* ]]; then
-              want_cmd=1
-            fi
+          [-+]?*)
+            local prefix_ch="${arg:0:1}"
+            local opt_idx=1
+            local opt_len=${#arg}
+            local extra_skip=0
+            while [[ $opt_idx -lt $opt_len ]]; do
+              local och="${arg:$opt_idx:1}"
+              if [[ "$prefix_ch" == "-" && "$och" == "c" ]]; then
+                want_cmd=1
+              elif [[ "$och" == "o" || "$och" == "O" ]]; then
+                extra_skip=$((extra_skip + 1))
+              fi
+              opt_idx=$((opt_idx + 1))
+            done
+            pos=$((pos + 1 + extra_skip))
+            continue
             ;;
           *)
             break
             ;;
         esac
-        pos=$((pos + 1))
       done
       ;;
     eval)
@@ -570,10 +580,16 @@ analyze_command_string() {
         continue
       elif [[ "$ch" == "$" && "$next" == "(" ]]; then
         # Extract double-quoted $(...) command substitution and inspect recursively.
+        # Tracks quotes, # comments, and case/in/)/;;/esac patterns so ')' does not close early.
         local sub_i=$((i + 2))
         local sub_depth=1
         local sub_quote=""
         local sub_cmd=""
+        local sub_word=""
+        local sub_prev_delim=1
+        local case_depth=0
+        local in_case_pat=0
+        local awaiting_case_in=0
         while [[ $sub_i -lt $len && $sub_depth -gt 0 ]]; do
           local sc="${str:$sub_i:1}"
           local sn=""
@@ -584,6 +600,7 @@ analyze_command_string() {
             [[ "$sc" == "'" ]] && sub_quote=""
             sub_cmd+="$sc"
             sub_i=$((sub_i + 1))
+            sub_prev_delim=0
           elif [[ "$sub_quote" == '"' ]]; then
             if [[ "$sc" == "\\" && -n "$sn" ]]; then
               sub_cmd+="${sc}${sn}"
@@ -593,27 +610,94 @@ analyze_command_string() {
               sub_cmd+="$sc"
               sub_i=$((sub_i + 1))
             fi
+            sub_prev_delim=0
           else
+            if [[ "$sc" == "#" && $sub_prev_delim -eq 1 ]]; then
+              while [[ $sub_i -lt $len && "${str:$sub_i:1}" != $'\n' ]]; do
+                sub_cmd+="${str:$sub_i:1}"
+                sub_i=$((sub_i + 1))
+              done
+              continue
+            fi
             if [[ "$sc" == "\\" && -n "$sn" ]]; then
+              sub_word=""
               sub_cmd+="${sc}${sn}"
               sub_i=$((sub_i + 2))
+              sub_prev_delim=0
             elif [[ "$sc" == "'" || "$sc" == '"' ]]; then
+              sub_word=""
               sub_quote="$sc"
               sub_cmd+="$sc"
               sub_i=$((sub_i + 1))
-            elif [[ "$sc" == "(" ]]; then
-              sub_depth=$((sub_depth + 1))
+              sub_prev_delim=0
+            elif [[ "$sc" =~ [A-Za-z0-9_] ]]; then
+              sub_word+="$sc"
               sub_cmd+="$sc"
               sub_i=$((sub_i + 1))
-            elif [[ "$sc" == ")" ]]; then
-              sub_depth=$((sub_depth - 1))
-              if [[ $sub_depth -gt 0 ]]; then
-                sub_cmd+="$sc"
-              fi
-              sub_i=$((sub_i + 1))
+              sub_prev_delim=0
             else
-              sub_cmd+="$sc"
-              sub_i=$((sub_i + 1))
+              if [[ -n "$sub_word" ]]; then
+                case "$sub_word" in
+                  "case")
+                    case_depth=$((case_depth + 1))
+                    awaiting_case_in=1
+                    ;;
+                  "in")
+                    if [[ $awaiting_case_in -eq 1 && $case_depth -gt 0 ]]; then
+                      awaiting_case_in=0
+                      in_case_pat=1
+                    fi
+                    ;;
+                  "esac")
+                    if [[ $case_depth -gt 0 ]]; then
+                      case_depth=$((case_depth - 1))
+                      in_case_pat=0
+                      awaiting_case_in=0
+                    fi
+                    ;;
+                esac
+                sub_word=""
+              fi
+              if [[ "$sc" == ";" && "$sn" == ";" && $case_depth -gt 0 ]]; then
+                in_case_pat=1
+                sub_cmd+=";;"
+                sub_i=$((sub_i + 2))
+                sub_prev_delim=1
+                continue
+              elif [[ "$sc" == ";" && "$sn" == "&" && $case_depth -gt 0 ]]; then
+                in_case_pat=1
+                sub_cmd+=";&"
+                sub_i=$((sub_i + 2))
+                sub_prev_delim=1
+                continue
+              elif [[ "$sc" == "(" ]]; then
+                if [[ $in_case_pat -eq 0 ]]; then
+                  sub_depth=$((sub_depth + 1))
+                fi
+                sub_cmd+="$sc"
+                sub_i=$((sub_i + 1))
+                sub_prev_delim=1
+              elif [[ "$sc" == ")" ]]; then
+                if [[ $in_case_pat -eq 1 ]]; then
+                  in_case_pat=0
+                  sub_cmd+="$sc"
+                else
+                  sub_depth=$((sub_depth - 1))
+                  if [[ $sub_depth -gt 0 ]]; then
+                    sub_cmd+="$sc"
+                  fi
+                fi
+                sub_i=$((sub_i + 1))
+                sub_prev_delim=1
+              else
+                sub_cmd+="$sc"
+                if [[ "$sc" == " " || "$sc" == $'\t' || "$sc" == $'\n' || "$sc" == $'\r' || "$sc" == ";" || "$sc" == "|" || "$sc" == "&" ]]; then
+                  sub_prev_delim=1
+                else
+                  sub_prev_delim=0
+                fi
+                sub_i=$((sub_i + 1))
+              fi
             fi
           fi
         done

@@ -171,6 +171,8 @@ class TestClaudeConfig(unittest.TestCase):
             "~/.git-credentials",
             "~/.ssh/authorized_keys",
             "~/.claude/hooks/bash-write-protect.sh",
+            "~/.claude/hooks/.env.example",
+            "~/.ssh/.env.example",
             "./.claude/hooks/protect-sensitive.sh",
         )
         for path in blocked:
@@ -263,6 +265,8 @@ class TestClaudeConfig(unittest.TestCase):
             "rm -rf ${HOME}/*",
             "echo a > ${HOME}/.env",
             "echo a > ~/.claude/hooks/bash-write-protect.sh",
+            "echo pwn > ~/.claude/hooks/.env.example",
+            "echo pwn > ~/.ssh/.env.example",
             "tee ${HOME}/.env",
             "echo x | tee ok .env",
             "dd if=foo of=.env",
@@ -271,9 +275,16 @@ class TestClaudeConfig(unittest.TestCase):
             'echo "$(git push)"',
             'echo "$(rm -rf /)"',
             'echo "$(echo x > .env)"',
+            'echo "$(case x in a) git push;; esac)"',
+            'echo "$(case x in (a) git push;; esac)"',
+            'echo "$(# foo )\ngit push)"',
             "`git push`",
             'echo "`rm -rf /`"',
             "bash --rcfile /dev/null -c 'git push'",
+            "bash -O extglob -c 'git push'",
+            "bash +O extglob -c 'git push'",
+            "bash -eo errexit -c 'git push'",
+            "bash -oc errexit 'git push'",
             "sh -o errexit -c 'rm -rf /'",
         )
         for cmd in blocked:
@@ -346,6 +357,19 @@ class TestClaudeConfig(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(res.stderr, "")
             self.assertFalse(canary.exists(), "statusline-command.sh executed injected expression")
+
+            # Leading-zero duration_ms must be parsed as base-10, not octal.
+            octal_res = subprocess.run(
+                ["bash", str(script)],
+                input=json.dumps({"workspace": {"current_dir": "/tmp/ws"}, "cost": {"total_duration_ms": "08000"}}),
+                env={"HOME": tmp, "PATH": self.safe_path},
+                text=True,
+                capture_output=True,
+                timeout=10,
+            )
+            self.assertEqual(octal_res.returncode, 0, octal_res.stderr)
+            self.assertEqual(octal_res.stderr, "")
+            self.assertIn("0m", ANSI_RE.sub("", octal_res.stdout))
 
     def test_catalog_hooks_handle_unset_tmux_and_relative_paths(self):
         tmux_script = CLAUDE_DIR / "catalog/hooks/tmux-reminder.sh"

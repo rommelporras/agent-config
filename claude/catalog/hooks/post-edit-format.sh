@@ -16,7 +16,7 @@ EXT="${FILE_PATH##*.}"
 
 format_js_ts() {
   local dir parent
-  dir="$(cd "$(dirname "$FILE_PATH")" && pwd -P)"
+  dir="$(CDPATH="" cd -- "$(dirname "$FILE_PATH")" && pwd -P)"
 
   # Walk up to find project root with formatter config
   while true; do

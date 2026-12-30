@@ -111,7 +111,7 @@ fi
 
 # session duration
 if [[ "$duration_ms" =~ ^[0-9]+$ ]]; then
-    total_secs=$((duration_ms / 1000))
+    total_secs=$((10#$duration_ms / 1000))
     hours=$((total_secs / 3600))
     mins=$(( (total_secs % 3600) / 60 ))
     if [ "$hours" -gt 0 ]; then

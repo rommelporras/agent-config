@@ -71,20 +71,20 @@ normalize_path() {
 NORM_PATH=$(normalize_path "$FILE")
 BASE=$(basename -- "$NORM_PATH")
 
+case "$NORM_PATH" in
+  */.aws/credentials|.aws/credentials|*/.ssh/*|.ssh/*|*/.claude/hooks/*|.claude/hooks/*)
+    echo "BLOCKED: '$FILE' is inside a protected credential or hook path." >&2
+    echo "Edit this file manually in your terminal." >&2
+    exit 2
+    ;;
+esac
+
 case "$BASE" in
   .env.example|.env.template)
     exit 0
     ;;
   .env|.env.*|*.pem|*.key|credentials.json|.credentials.json|.git-credentials|id_rsa|id_ed25519|id_ecdsa|authorized_keys)
     echo "BLOCKED: '$FILE' matches sensitive file pattern '$BASE'." >&2
-    echo "Edit this file manually in your terminal." >&2
-    exit 2
-    ;;
-esac
-
-case "$NORM_PATH" in
-  */.aws/credentials|.aws/credentials|*/.ssh/*|.ssh/*|*/.claude/hooks/*|.claude/hooks/*)
-    echo "BLOCKED: '$FILE' is inside a protected credential or hook path." >&2
     echo "Edit this file manually in your terminal." >&2
     exit 2
     ;;
