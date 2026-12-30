@@ -1532,5 +1532,543 @@ sys.exit(2)
             self.assertFalse(any(e["args"][:2] == ["issue", "create"] for e in invocations))
 
 
+class TestSlice2ReviewRegressions(unittest.TestCase):
+    """Regression tests for code-auditor and state-transition-reviewer findings."""
+
+    def setUp(self) -> None:
+        self.scanner = load_scanner_module()
+        self.now_utc = datetime.datetime(2026, 12, 30, 12, 0, 0, tzinfo=datetime.timezone.utc)
+        self.tracked_files = {"shared/AGENTS.md", "README.md", "antigravity/skills/retro/SKILL.md"}
+
+    def _valid_proposal(self, slug: str = "regression-topic", **overrides: Any) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "target_path": "antigravity/skills/retro/SKILL.md",
+            "target_anchor": "audit-dimensions",
+            "topic_slug": slug,
+            "signal_class": "passive_waste",
+            "enforcement_level": "skill",
+            "estimated_always_on_token_delta": 0,
+            "ablation_offset_target": "",
+            "distinct_root_sessions": 3,
+            "surfaces_seen": ["desktop", "cli"],
+            "pattern_summary": "Repeated overlapping file reads occurred across sessions before batching edits.",
+            "root_cause": "Guidance lacked emphasis on reading full target blocks once.",
+            "proposed_change": "Clarify section range batching guidance in the audit dimensions section.",
+            "verification_cmd": "python3 -m unittest discover -s tests -v",
+            "blind_verifier": "PASS",
+        }
+        base.update(overrides)
+        return base
+
+    def _make_fake_gh(self, bin_dir: Path, config_path: Path, log_path: Path) -> None:
+        shim = bin_dir / "gh"
+        shim.write_text(
+            f"""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+cfg = json.loads(Path({str(config_path)!r}).read_text(encoding="utf-8"))
+log_path = Path({str(log_path)!r})
+args = sys.argv[1:]
+stdin_data = sys.stdin.read() if not sys.stdin.isatty() else ""
+with log_path.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{"args": args, "stdin": stdin_data}}) + "\\n")
+if args[:2] == ["repo", "view"]:
+    print(json.dumps({{"isPrivate": cfg.get("is_private", True), "owner": {{"login": "octo"}}}}))
+    sys.exit(0)
+if args[:2] == ["label", "list"]:
+    print(json.dumps([{{"name": "enhancement"}}]))
+    sys.exit(0)
+if args[:2] == ["api", "user"]:
+    print("octo")
+    sys.exit(0)
+if args and args[0] == "api" and "issues?state=all" in args[1]:
+    print(json.dumps(cfg.get("issues", [])))
+    sys.exit(0)
+if args[:2] == ["issue", "create"]:
+    sf = Path(cfg["counter_file"])
+    cnt = int(sf.read_text()) + 1 if sf.exists() else 1
+    sf.write_text(str(cnt))
+    if cfg.get("fail_on_create") == cnt:
+        sys.stderr.write("HTTP 500\\n")
+        sys.exit(1)
+    print(f"https://github.com/octo/repo/issues/{{100 + cnt}}")
+    sys.exit(0)
+if args[:2] == ["issue", "comment"]:
+    print("https://github.com/octo/repo/issues/commented")
+    sys.exit(0)
+sys.exit(2)
+""",
+            encoding="utf-8",
+        )
+        shim.chmod(0o755)
+
+    def _pub_ns(self, staged: Path, state_dir: Path, repo_root: Path, home: Path, **kw: Any) -> Any:
+        import argparse
+
+        defaults: dict[str, Any] = {
+            "proposals_file": staged,
+            "state_dir": state_dir,
+            "publish_mode": "github-issue",
+            "issue_repo": "octo/repo-a",
+            "allow_public_repo": False,
+            "confirm_empty_blocklist": False,
+            "label": "enhancement",
+            "max_issues_per_sweep": 3,
+            "max_open_issues": 10,
+            "repo_root": repo_root,
+            "home": home,
+            "tracked_files": self.tracked_files,
+            "now_utc": self.now_utc,
+        }
+        defaults.update(kw)
+        return argparse.Namespace(**defaults)
+
+    def test_scan_persists_install_salt_and_preserves_resumed_session_state(self) -> None:
+        import argparse, contextlib, io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            brain = home / ".gemini" / "antigravity" / "brain"
+            fake_repo = root / "agent-config"
+            fake_repo.mkdir()
+            state_dir = root / "state"
+            old_ts = (self.now_utc - datetime.timedelta(hours=2)).timestamp()
+
+            # 1. Applied learning_proposal.md session must STAY suppressed after cursor advance.
+            s1 = brain / "11111111-1111-1111-1111-111111111111"
+            (s1 / "learning_proposal.md").parent.mkdir(parents=True)
+            (s1 / "learning_proposal.md").write_text("# Proposal\n", encoding="utf-8")
+            tx1 = s1 / ".system_generated" / "logs" / "transcript.jsonl"
+            rec_init = [
+                {"type": "USER_INPUT", "created_at": "2026-12-28T10:00:00Z", "content": "apply it"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-28T10:01:00Z",
+                    "model": "m",
+                    "tool_calls": [{"name": "write_file", "args": {"Path": str(s1 / "learning_proposal.md")}}],
+                },
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-28T10:02:00Z",
+                    "model": "m",
+                    "tool_calls": [{"name": "edit_file", "args": {"Path": str(fake_repo / "shared/AGENTS.md")}}],
+                },
+            ]
+            write_jsonl(tx1, rec_init)
+            os.utime(tx1, (old_ts, old_ts))
+
+            # 2. Second desktop session so sandbox_suspected stays False.
+            s2 = brain / "22222222-2222-2222-2222-222222222222"
+            tx2 = s2 / ".system_generated" / "logs" / "transcript.jsonl"
+            write_jsonl(tx2, [{"type": "USER_INPUT", "created_at": "2026-12-28T10:00:00Z", "content": "hi"}])
+            os.utime(tx2, (old_ts, old_ts))
+
+            scan_ns = argparse.Namespace(
+                brain_dir=[brain],
+                state_dir=state_dir,
+                days=30,
+                min_age_minutes=15,
+                max_flagged_sessions=10,
+                repo_root=fake_repo,
+                home=home,
+                now_utc=self.now_utc,
+            )
+            buf1 = io.StringIO()
+            with contextlib.redirect_stdout(buf1):
+                self.assertEqual(self.scanner.run_scan(scan_ns), 0)
+            self.assertTrue((state_dir / "state.json").is_file())
+            salt1 = self.scanner.load_state(state_dir)["install_salt"]
+            self.assertIn("Clean sweep", buf1.getvalue())
+
+            # Save cursor for s1 as if previously swept, then run scan again with 0 new lines.
+            st = self.scanner.load_state(state_dir)
+            k1 = self.scanner.hash_session_key("desktop", s1.name, salt1)
+            _, cur1 = self.scanner.read_incremental_transcript(tx1, None, 15, 30, self.now_utc)
+            assert cur1 is not None
+            st["sessions"][k1] = cur1
+            self.scanner.save_state_atomic(state_dir, st)
+
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                self.assertEqual(self.scanner.run_scan(scan_ns), 0)
+            self.assertEqual(self.scanner.load_state(state_dir)["install_salt"], salt1)
+            self.assertIn("Clean sweep", buf2.getvalue())
+
+            # 3. EACCES surface must NOT print "Clean sweep".
+            denied = root / "denied"
+            denied.mkdir()
+            if os.geteuid() != 0:
+                denied.chmod(0o000)
+                try:
+                    buf3 = io.StringIO()
+                    ns_denied = argparse.Namespace(**{**vars(scan_ns), "brain_dir": [brain, denied]})
+                    with contextlib.redirect_stdout(buf3):
+                        self.assertEqual(self.scanner.run_scan(ns_denied), 0)
+                    self.assertNotIn("Clean sweep", buf3.getvalue())
+                    self.assertIn("unreadable_surfaces", buf3.getvalue())
+                finally:
+                    denied.chmod(0o755)
+
+    def test_scan_and_publish_wire_transcript_workspace_blocklist_in_memory(self) -> None:
+        import argparse, contextlib, io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            brain = home / ".gemini" / "antigravity" / "brain"
+            state_dir = root / "state"
+            old_ts = (self.now_utc - datetime.timedelta(hours=2)).timestamp()
+            for idx in (1, 2):
+                sdir = brain / f"00000000-0000-0000-0000-00000000000{idx}"
+                tx = sdir / ".system_generated" / "logs" / "transcript.jsonl"
+                write_jsonl(
+                    tx,
+                    [
+                        {"type": "USER_INPUT", "created_at": "2026-12-28T10:00:00Z", "content": "check"},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "created_at": "2026-12-28T10:01:00Z",
+                            "model": "m",
+                            "tool_calls": [
+                                {"name": "read_file", "args": {"Path": "/work/secret-phoenix-app/main.py"}}
+                            ],
+                        },
+                        {"type": "USER_INPUT", "created_at": "2026-12-28T10:02:00Z", "content": "always check logs"},
+                    ],
+                )
+                os.utime(tx, (old_ts, old_ts))
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.scanner.run_scan(
+                    argparse.Namespace(
+                        brain_dir=[brain],
+                        state_dir=state_dir,
+                        days=30,
+                        min_age_minutes=15,
+                        max_flagged_sessions=10,
+                        repo_root=root / "agent-config",
+                        home=home,
+                        now_utc=self.now_utc,
+                    )
+                )
+            # Workspace slug must NOT exist in state.json.
+            self.assertNotIn("secret-phoenix-app", (state_dir / "state.json").read_text(encoding="utf-8"))
+
+            staged = root / "staged.json"
+            staged.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "sweep_id": "20261230-120000-11112222",
+                        "contributing_sessions": ["desktop:" + "d" * 64],
+                        "proposals": [
+                            self._valid_proposal(pattern_summary="Repeated issue seen in secret-phoenix-app builds.")
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.scanner.run_publish(
+                    self._pub_ns(staged, state_dir, root / "agent-config", home, publish_mode="local")
+                )
+            self.assertIn("held back: blocklist_term", buf.getvalue())
+
+    def test_validator_and_sanitizer_bypass_regressions(self) -> None:
+        # 1. Exact path segment match for agent-config (not substring).
+        self.assertIn(
+            "secret-client",
+            self.scanner._extract_workspace_slugs("/work/secret-client/agent-config-notes/a.py", "agent-config"),
+        )
+        # 2. Exact tracked-file match for entropy check (not startswith).
+        high_ent = "aB3$kL9@mN2#pQ7!rT5%xZ8&"
+        ok, cat = self.scanner.sanitize_proposal(
+            self._valid_proposal(pattern_summary=f"README.md{high_ent}"),
+            set(),
+            self.tracked_files,
+            set(),
+        )
+        self.assertFalse(ok)
+        self.assertEqual(cat, "high_entropy_token")
+
+        # 3. Compressed IPv6, lowercase Windows path, single-digit hour, Written by credit.
+        for label, text in (
+            ("compressed_ipv6", "Host fe80::1 timed out"),
+            ("lower_win_path", "c:\\users\\bob\\repo\\file.py"),
+            ("written_by", "Written by automated model"),
+        ):
+            with self.subTest(case=label):
+                s_ok, _ = self.scanner.sanitize_proposal(
+                    self._valid_proposal(pattern_summary=text), set(), self.tracked_files, set()
+                )
+                self.assertFalse(s_ok)
+
+        # 4. verification_cmd prefix boundary and &, $, \x00 rejection + single-digit hour.
+        for bad_cmd in (
+            "python3 -m unittest_evil",
+            "git diff --stat & id",
+            "git diff --stat $HOME",
+            "git diff --stat\x00id",
+        ):
+            with self.subTest(cmd=bad_cmd):
+                with self.assertRaises(ValueError):
+                    self.scanner.validate_proposals_schema(
+                        {
+                            "schema_version": "1",
+                            "sweep_id": "20261230-120000-abcdef01",
+                            "contributing_sessions": ["desktop:" + "a" * 64],
+                            "proposals": [self._valid_proposal(verification_cmd=bad_cmd)],
+                        },
+                        self.tracked_files,
+                    )
+        with self.assertRaises(ValueError):
+            self.scanner.validate_proposals_schema(
+                {
+                    "schema_version": "1",
+                    "sweep_id": "20261230-120000-abcdef01",
+                    "contributing_sessions": ["desktop:" + "a" * 64],
+                    "proposals": [self._valid_proposal(pattern_summary="Failed at 9:30 repeatedly")],
+                },
+                self.tracked_files,
+            )
+
+    def test_publish_issue_number_comment_cap_cross_repo_retry_and_cap_deferral(self) -> None:
+        import contextlib, io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            cfg = root / "cfg.json"
+            log = root / "gh.log"
+            cnt_file = root / "cnt"
+            self._make_fake_gh(bin_dir, cfg, log)
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{bin_dir}:{old_path}"
+            try:
+                # A. Create records parsed issue_number (101) and respects max_open_issues deferral without closing outbox.
+                state_dir = root / "state_a"
+                cfg.write_text(json.dumps({"counter_file": str(cnt_file), "issues": []}), encoding="utf-8")
+                staged = root / "staged_a.json"
+                p = self._valid_proposal("cap-and-num")
+                fp = self.scanner.compute_fingerprint(p["target_path"], p["target_anchor"], p["topic_slug"])
+                staged.write_text(
+                    json.dumps(
+                        {
+                            "schema_version": "1",
+                            "sweep_id": "20261230-120000-00000001",
+                            "contributing_sessions": ["desktop:" + "1" * 64],
+                            "proposals": [p],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_publish(self._pub_ns(staged, state_dir, root / "r", root / "h", max_open_issues=0))
+                ob = json.loads((state_dir / "outbox" / f"{fp.replace(':', '_')}.json").read_text())
+                self.assertEqual(ob["status"], "pending_publish")
+
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_publish(self._pub_ns(staged, state_dir, root / "r", root / "h", max_open_issues=10))
+                st = self.scanner.load_state(state_dir)
+                self.assertEqual(st["fingerprints"][fp]["issue_number"], 101)
+
+                # B. Open issue with GitHub API "comments": 3 suppresses further comments across NEW sweep_id.
+                body_existing = self.scanner.render_issue_body(p, fp)
+                cfg.write_text(
+                    json.dumps(
+                        {
+                            "counter_file": str(cnt_file),
+                            "issues": [
+                                {
+                                    "number": 101,
+                                    "state": "open",
+                                    "comments": 3,
+                                    "user": {"login": "octo"},
+                                    "body": body_existing,
+                                }
+                            ],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                staged_new = root / "staged_new.json"
+                staged_new.write_text(
+                    json.dumps(
+                        {
+                            "schema_version": "1",
+                            "sweep_id": "20261230-130000-00000002",
+                            "contributing_sessions": ["desktop:" + "2" * 64],
+                            "proposals": [{**p, "distinct_root_sessions": 9}],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                log.write_text("", encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_publish(self._pub_ns(staged_new, state_dir, root / "r", root / "h"))
+                calls = [json.loads(line)["args"] for line in log.read_text().splitlines() if line.strip()]
+                self.assertFalse(any(a[:2] == ["issue", "comment"] for a in calls))
+
+                # C. Cross-repo retry isolation: pending_publish for octo/repo-a must NOT publish to octo/repo-b.
+                state_c = root / "state_c"
+                cfg.write_text(json.dumps({"counter_file": str(root / "cnt_c"), "issues": [], "fail_on_create": 1}), encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_c1 = self.scanner.run_publish(self._pub_ns(staged, state_c, root / "r", root / "h", issue_repo="octo/repo-a"))
+                self.assertNotEqual(rc_c1, 0)
+                cfg.write_text(json.dumps({"counter_file": str(root / "cnt_c2"), "issues": []}), encoding="utf-8")
+                staged_b = root / "staged_b.json"
+                staged_b.write_text(
+                    json.dumps(
+                        {
+                            "schema_version": "1",
+                            "sweep_id": "20261230-140000-00000003",
+                            "contributing_sessions": ["desktop:" + "3" * 64],
+                            "proposals": [],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                log.write_text("", encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_publish(self._pub_ns(staged_b, state_c, root / "r", root / "h", issue_repo="octo/repo-b"))
+                calls_b = [json.loads(line)["args"] for line in log.read_text().splitlines() if line.strip()]
+                self.assertFalse(any(a[:2] == ["issue", "create"] for a in calls_b))
+
+                # D. Non-list contributing_sessions must NOT pollute state["sessions"].
+                state_d = root / "state_d"
+                staged_d = root / "staged_d.json"
+                staged_d.write_text(
+                    json.dumps(
+                        {
+                            "schema_version": "1",
+                            "sweep_id": "20261230-150000-00000004",
+                            "contributing_sessions": "abc",
+                            "proposals": [],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc_d = self.scanner.run_publish(self._pub_ns(staged_d, state_d, root / "r", root / "h", publish_mode="local"))
+                self.assertNotEqual(rc_d, 0)
+                self.assertEqual(self.scanner.load_state(state_d)["sessions"], {})
+
+                # E. Invalid --issue-repo and leading-dash --label rejected.
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertNotEqual(
+                        self.scanner.run_publish(self._pub_ns(staged_b, root / "state_e", root / "r", root / "h", issue_repo="--evil/repo")),
+                        0,
+                    )
+                    self.assertNotEqual(
+                        self.scanner.run_publish(self._pub_ns(staged_b, root / "state_e", root / "r", root / "h", label="--evil")),
+                        0,
+                    )
+            finally:
+                os.environ["PATH"] = old_path
+
+    def test_stale_closed_at_iso_does_not_shadow_live_github_closed_at(self) -> None:
+        import contextlib, io
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            cfg = root / "cfg.json"
+            log = root / "gh.log"
+            self._make_fake_gh(bin_dir, cfg, log)
+            state_dir = root / "state"
+            self.scanner.open_state_dir(state_dir)
+            p = self._valid_proposal("closed-shadow")
+            fp = self.scanner.compute_fingerprint(p["target_path"], p["target_anchor"], p["topic_slug"])
+            body = self.scanner.render_issue_body(p, fp)
+            st = self.scanner.load_state(state_dir)
+            st["fingerprints"][fp] = {
+                "issue_number": 55,
+                "state": "closed",
+                "state_reason": "completed",
+                "closed_at_iso": "2026-12-20T00:00:00Z",  # stale
+                "last_comment_at_iso": None,
+                "last_session_count": 2,
+            }
+            self.scanner.save_state_atomic(state_dir, st)
+            sess_key = "desktop:" + "9" * 64
+            self.scanner.save_json_atomic(
+                state_dir / "last-scan-cursors.json",
+                {
+                    sess_key: {
+                        "last_line_index": 2,
+                        "byte_offset": 100,
+                        "head_len": 100,
+                        "head_hash": "a" * 16,
+                        "started_at_iso": "2026-12-25T00:00:00Z",  # before live GitHub closed_at!
+                        "ended_at_iso": "2026-12-25T01:00:00Z",
+                        "status": "swept",
+                        "quarantine_count": 0,
+                        "updated_at_iso": "2026-12-30T12:00:00Z",
+                    }
+                },
+            )
+            cfg.write_text(
+                json.dumps(
+                    {
+                        "counter_file": str(root / "cnt"),
+                        "issues": [
+                            {
+                                "number": 55,
+                                "state": "closed",
+                                "state_reason": "completed",
+                                "closed_at": "2026-12-28T00:00:00Z",  # fresher GitHub closed_at!
+                                "user": {"login": "octo"},
+                                "body": body,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            staged = root / "staged.json"
+            staged.write_text(
+                json.dumps(
+                    {
+                        "schema_version": "1",
+                        "sweep_id": "20261230-160000-00000005",
+                        "contributing_sessions": [sess_key],
+                        "proposals": [p],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            old_path = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{bin_dir}:{old_path}"
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.scanner.run_publish(self._pub_ns(staged, state_dir, root / "r", root / "h"))
+            finally:
+                os.environ["PATH"] = old_path
+            calls = [json.loads(line)["args"] for line in log.read_text().splitlines() if line.strip()]
+            self.assertFalse(any(a[:2] == ["issue", "create"] for a in calls))
+
+    def test_persist_local_digest_rejects_symlink_report_before_writing_outbox(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_dir = root / "state"
+            reports_dir = state_dir / "reports"
+            self.scanner.open_state_dir(reports_dir)
+            outside = root / "outside.md"
+            outside.write_text("KEEP\n", encoding="utf-8")
+            sweep_id = "20261230-120000-deadbeef"
+            linked_report = reports_dir / f"{self.now_utc.date().isoformat()}-{sweep_id}.md"
+            linked_report.symlink_to(outside)
+            p = self._valid_proposal("sym-report")
+            fp = self.scanner.compute_fingerprint(p["target_path"], p["target_anchor"], p["topic_slug"])
+            with self.assertRaises(ValueError):
+                self.scanner._persist_local_digest(state_dir, sweep_id, self.now_utc, [(fp, p, "body")])
+            self.assertEqual(list((state_dir / "outbox").glob("*.json")), [])
+            self.assertEqual(outside.read_text(encoding="utf-8"), "KEEP\n")
+
+
 if __name__ == "__main__":
     unittest.main()

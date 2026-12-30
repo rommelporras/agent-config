@@ -104,13 +104,13 @@ def open_state_dir(state_dir: Path) -> Path:
     if state_dir.is_symlink():
         raise ValueError(f"State directory must not be a symlink: {state_dir}")
     if state_dir.exists():
-        if not state_dir.is_dir():
-            raise ValueError(f"State path is not a directory: {state_dir}")
+        st_pre = os.lstat(state_dir)
+        if stat.S_ISLNK(st_pre.st_mode) or not stat.S_ISDIR(st_pre.st_mode):
+            raise ValueError(f"State path is not a regular directory: {state_dir}")
         os.chmod(state_dir, 0o700)
     else:
         state_dir.mkdir(parents=True, mode=0o700)
         os.chmod(state_dir, 0o700)
-    # Reject symlinked entries in immediate state subdirectories after validation.
     st = os.lstat(state_dir)
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
         raise ValueError(f"State directory failed confinement check: {state_dir}")
@@ -473,8 +473,6 @@ def _extract_linked_child_uuids(records: list[dict[str, Any]], own_id: str) -> s
             if isinstance(content, str) and (
                 "conversationid" in content.lower()
                 or "conversation_id" in content.lower()
-                or "subagent" in content.lower()
-                or "swarm" in content.lower()
             ):
                 for match in UUID_RE.findall(content):
                     candidate = match.lower()
@@ -808,6 +806,38 @@ def _find_pending_outbox_count(state_dir: Path) -> int:
     return count
 
 
+def _read_all_records(path: Path) -> list[dict[str, Any]]:
+    """Read complete JSONL records from `transcript.jsonl` for full-session classification."""
+    records: list[dict[str, Any]] = []
+    with path.open("rb") as handle:
+        for raw_line in handle:
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            try:
+                record = json.loads(stripped.decode("utf-8", errors="replace"))
+            except json.JSONDecodeError:
+                continue
+            if isinstance(record, dict):
+                records.append(record)
+    return records
+
+
+def _merge_cursor_preserving_quarantine(
+    existing: dict[str, Any] | None,
+    incoming: dict[str, Any],
+) -> dict[str, Any]:
+    """Advance cursor without ever downgrading quarantine_count or sticky skipped_unsanitizable."""
+    merged = dict(incoming)
+    if isinstance(existing, dict):
+        old_q = int(existing.get("quarantine_count", 0))
+        new_q = int(incoming.get("quarantine_count", 0))
+        merged["quarantine_count"] = max(old_q, new_q)
+        if existing.get("status") == "skipped_unsanitizable" or merged["quarantine_count"] >= 2:
+            merged["status"] = "skipped_unsanitizable"
+    return merged
+
+
 def run_scan(args: argparse.Namespace) -> int:
     """Execute deterministic read-only Stage 1 transcript scan (never opens transcript_full.jsonl)."""
     home = Path(getattr(args, "home", None) or Path.home())
@@ -820,154 +850,192 @@ def run_scan(args: argparse.Namespace) -> int:
         state_dir = xdg_state / DEFAULT_STATE_REL
 
     open_state_dir(state_dir)
-    state = load_state(state_dir)
-    discovery = discover_surfaces(args.brain_dir, os.environ, home)
+    try:
+        lock_fd = acquire_sweep_lock(state_dir)
+    except LockBusyError:
+        sys.stderr.write(f"Another {SKILL_NAME} sweep holds the state lock.\n")
+        return LOCK_EXIT_CODE
 
-    sessions: dict[str, dict[str, Any]] = {}
-    scanned_workspaces: set[str] = set()
-    skipped_self_audit = 0
-    unreadable_sessions = 0
+    try:
+        state_existed = (state_dir / "state.json").exists()
+        state = load_state(state_dir)
+        # Persist fresh install_salt immediately so consecutive scans share stable session hashes.
+        if not state_existed:
+            save_state_atomic(state_dir, state)
 
-    for surface_name, brain_path in discovery["surfaces"]:
-        try:
-            entries = sorted(brain_path.iterdir())
-        except OSError:
-            discovery["unreadable_surfaces"].append(str(brain_path))
-            continue
-        for entry in entries:
-            if not entry.is_dir():
-                continue
-            tx_path = entry / ".system_generated" / "logs" / "transcript.jsonl"
-            if not tx_path.is_file():
-                continue
-            salted_key = hash_session_key(surface_name, entry.name, state["install_salt"])
-            prior_cursor = state["sessions"].get(salted_key)
-            if isinstance(prior_cursor, dict) and prior_cursor.get("status") == "skipped_unsanitizable":
-                continue
+        discovery = discover_surfaces(args.brain_dir, os.environ, home)
+
+        sessions: dict[str, dict[str, Any]] = {}
+        scanned_workspaces: set[str] = set()
+        skipped_self_audit = 0
+        skipped_unsanitizable = 0
+        unreadable_sessions = 0
+
+        for surface_name, brain_path in discovery["surfaces"]:
             try:
-                records, cursor = read_incremental_transcript(
-                    tx_path,
-                    prior_cursor,
-                    min_age_minutes=args.min_age_minutes,
-                    days=args.days,
-                    now_utc=now_utc,
-                )
-            except PermissionError:
-                unreadable_sessions += 1
+                entries = sorted(brain_path.iterdir())
+            except OSError:
+                discovery["unreadable_surfaces"].append(str(brain_path))
                 continue
-            if cursor is None:
+            for entry in entries:
+                if not entry.is_dir():
+                    continue
+                tx_path = entry / ".system_generated" / "logs" / "transcript.jsonl"
+                if not tx_path.is_file():
+                    continue
+                salted_key = hash_session_key(surface_name, entry.name, state["install_salt"])
+                prior_cursor = state["sessions"].get(salted_key)
+                if isinstance(prior_cursor, dict) and prior_cursor.get("status") == "skipped_unsanitizable":
+                    skipped_unsanitizable += 1
+                    continue
+                try:
+                    new_records, cursor = read_incremental_transcript(
+                        tx_path,
+                        prior_cursor,
+                        min_age_minutes=args.min_age_minutes,
+                        days=args.days,
+                        now_utc=now_utc,
+                    )
+                except PermissionError:
+                    unreadable_sessions += 1
+                    continue
+                if cursor is None:
+                    continue
+                # Analyze full transcript.jsonl for root collapsing, self-audit, and learning_proposal.md state.
+                full_records = new_records if prior_cursor is None else _read_all_records(tx_path)
+                if is_self_audit_session(full_records):
+                    skipped_self_audit += 1
+                    continue
+                raw_key = f"{surface_name}:{entry.name}"
+                sessions[raw_key] = {
+                    "surface": surface_name,
+                    "session_id": entry.name,
+                    "salted_key": salted_key,
+                    "session_dir": entry,
+                    "records": full_records,
+                    "cursor": cursor,
+                }
+                for rec in full_records:
+                    for _, call_args in _iter_record_tool_calls(rec):
+                        for pk in ("Path", "Cwd"):
+                            val = call_args.get(pk)
+                            if isinstance(val, str) and val.startswith("/"):
+                                scanned_workspaces.add(val)
+
+        collapsed = collapse_root_sessions(sessions)
+        root_entries: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+        for key, bundle in collapsed.items():
+            if not bundle["is_root_session"]:
                 continue
-            if is_self_audit_session(records):
-                skipped_self_audit += 1
+            signals = detect_root_signals(bundle, repo_root)
+            for child_key in bundle["child_keys"]:
+                child = collapsed.get(child_key)
+                if not child:
+                    continue
+                child_sig = detect_root_signals(child, repo_root)
+                signals["error_steps"] += child_sig["error_steps"]
+                signals["repeated_errors"] += child_sig["repeated_errors"]
+                signals["permission_denials"] += child_sig["permission_denials"]
+                signals["duplicate_reads"] += child_sig["duplicate_reads"]
+                signals["serial_read_turns"] += child_sig["serial_read_turns"]
+                signals["cache_miss_spikes"] += child_sig["cache_miss_spikes"]
+                for sc in child_sig["signal_classes"]:
+                    if sc in ("repeated_error", "permission_friction", "passive_waste") and sc not in signals["signal_classes"]:
+                        signals["signal_classes"].append(sc)
+            root_entries.append((key, bundle, signals))
+
+        # Count distinct root sessions per signal class for >= 2 recurrence threshold.
+        class_counts: dict[str, int] = {}
+        for _, _, signals in root_entries:
+            for sig_cls in set(signals["signal_classes"]):
+                class_counts[sig_cls] = class_counts.get(sig_cls, 0) + 1
+
+        single_session_candidates: list[dict[str, Any]] = []
+        flagged_sessions: list[dict[str, Any]] = []
+        for _, bundle, signals in root_entries:
+            qualifying_classes: list[str] = []
+            is_single_rescue = False
+            for sig_cls in signals["signal_classes"]:
+                if sig_cls in ("learning_proposal_rescue", "explicit_directive"):
+                    qualifying_classes.append(sig_cls)
+                    is_single_rescue = True
+                elif class_counts.get(sig_cls, 0) >= 2:
+                    qualifying_classes.append(sig_cls)
+            if not qualifying_classes:
                 continue
-            raw_key = f"{surface_name}:{entry.name}"
-            sessions[raw_key] = {
-                "surface": surface_name,
-                "session_id": entry.name,
-                "salted_key": salted_key,
-                "session_dir": entry,
-                "records": records,
-                "cursor": cursor,
+            item = {
+                "session_key": bundle["salted_key"],
+                "surface": bundle["surface"],
+                "started_at_iso": bundle["cursor"].get("started_at_iso"),
+                "ended_at_iso": bundle["cursor"].get("ended_at_iso"),
+                "signal_classes": qualifying_classes,
+                "learning_proposal_state": signals["learning_proposal_state"],
+                "user_snippets": signals["user_snippets"],
+                "metrics": {
+                    "error_steps": signals["error_steps"],
+                    "repeated_errors": signals["repeated_errors"],
+                    "permission_denials": signals["permission_denials"],
+                    "duplicate_reads": signals["duplicate_reads"],
+                    "serial_read_turns": signals["serial_read_turns"],
+                    "cache_miss_spikes": signals["cache_miss_spikes"],
+                },
             }
-            for rec in records:
-                for _, call_args in _iter_record_tool_calls(rec):
-                    for pk in ("Path", "Cwd"):
-                        val = call_args.get(pk)
-                        if isinstance(val, str) and val.startswith("/"):
-                            scanned_workspaces.add(val)
+            if is_single_rescue and len(single_session_candidates) < MAX_SINGLE_SESSION_PROPOSALS:
+                single_session_candidates.append(item)
+                flagged_sessions.append(item)
+            elif not is_single_rescue:
+                flagged_sessions.append(item)
 
-    collapsed = collapse_root_sessions(sessions)
-    root_entries: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
-    for key, bundle in collapsed.items():
-        if not bundle["is_root_session"]:
-            continue
-        combined_records = list(bundle["records"])
-        for child_key in bundle["child_keys"]:
-            child = collapsed.get(child_key)
-            if child:
-                combined_records.extend(child["records"])
-        merged_bundle = dict(bundle)
-        merged_bundle["records"] = combined_records
-        signals = detect_root_signals(merged_bundle, repo_root)
-        root_entries.append((key, bundle, signals))
+        max_flagged = max(0, int(args.max_flagged_sessions))
+        flagged_sessions = flagged_sessions[:max_flagged]
+        pending_outbox = _find_pending_outbox_count(state_dir)
 
-    # Count distinct root sessions per signal class for >= 2 recurrence threshold.
-    class_counts: dict[str, int] = {}
-    for _, _, signals in root_entries:
-        for sig_cls in set(signals["signal_classes"]):
-            class_counts[sig_cls] = class_counts.get(sig_cls, 0) + 1
+        if (
+            not flagged_sessions
+            and not discovery["sandbox_suspected"]
+            and not discovery["unreadable_surfaces"]
+            and unreadable_sessions == 0
+            and skipped_unsanitizable == 0
+            and pending_outbox == 0
+        ):
+            sys.stdout.write(
+                f"Clean sweep — {len(root_entries)} root sessions checked (Desktop/CLI/IDE), no config changes needed.\n"
+            )
+            return 0
 
-    single_session_candidates: list[dict[str, Any]] = []
-    flagged_sessions: list[dict[str, Any]] = []
-    for _, bundle, signals in root_entries:
-        qualifying_classes: list[str] = []
-        is_single_rescue = False
-        for sig_cls in signals["signal_classes"]:
-            if sig_cls in ("learning_proposal_rescue", "explicit_directive"):
-                qualifying_classes.append(sig_cls)
-                is_single_rescue = True
-            elif class_counts.get(sig_cls, 0) >= 2:
-                qualifying_classes.append(sig_cls)
-        if not qualifying_classes:
-            continue
-        item = {
-            "session_key": bundle["salted_key"],
-            "surface": bundle["surface"],
-            "started_at_iso": bundle["cursor"].get("started_at_iso"),
-            "ended_at_iso": bundle["cursor"].get("ended_at_iso"),
-            "signal_classes": qualifying_classes,
-            "learning_proposal_state": signals["learning_proposal_state"],
-            "user_snippets": signals["user_snippets"],
-            "metrics": {
-                "error_steps": signals["error_steps"],
-                "repeated_errors": signals["repeated_errors"],
-                "permission_denials": signals["permission_denials"],
-                "duplicate_reads": signals["duplicate_reads"],
-                "serial_read_turns": signals["serial_read_turns"],
-                "cache_miss_spikes": signals["cache_miss_spikes"],
-            },
+        flagged_keys = {item["session_key"] for item in flagged_sessions}
+        ephemeral_cursors: dict[str, dict[str, Any]] = {}
+        for _, bundle, _ in root_entries:
+            if bundle["salted_key"] in flagged_keys:
+                ephemeral_cursors[bundle["salted_key"]] = bundle["cursor"]
+        if ephemeral_cursors:
+            save_json_atomic(state_dir / "last-scan-cursors.json", ephemeral_cursors)
+
+        # Save ephemeral derived workspace slugs (0600, NOT in state.json) for publish-time blocking.
+        derived_slugs = sorted(build_auto_blocklist(scanned_workspaces, home, repo_root))
+        if derived_slugs:
+            save_json_atomic(state_dir / "last-scan-blocklist.json", {"terms": derived_slugs})
+
+        output = {
+            "schema_version": STATE_SCHEMA_VERSION,
+            "root_sessions_checked": len(root_entries),
+            "skipped_self_audit": skipped_self_audit,
+            "skipped_unsanitizable": skipped_unsanitizable,
+            "unreadable_sessions": unreadable_sessions,
+            "missing_surfaces": discovery["missing_surfaces"],
+            "unreadable_surfaces": discovery["unreadable_surfaces"],
+            "sandbox_suspected": discovery["sandbox_suspected"],
+            "sandbox_reasons": discovery["sandbox_reasons"],
+            "pending_outbox_count": pending_outbox,
+            "flagged_count": len(flagged_sessions),
+            "single_session_candidates": single_session_candidates,
+            "flagged_sessions": flagged_sessions,
+            "session_cursors": ephemeral_cursors,
         }
-        if is_single_rescue and len(single_session_candidates) < MAX_SINGLE_SESSION_PROPOSALS:
-            single_session_candidates.append(item)
-            flagged_sessions.append(item)
-        elif not is_single_rescue:
-            flagged_sessions.append(item)
-
-    max_flagged = max(0, int(args.max_flagged_sessions))
-    flagged_sessions = flagged_sessions[:max_flagged]
-    pending_outbox = _find_pending_outbox_count(state_dir)
-
-    if not flagged_sessions and not discovery["sandbox_suspected"] and pending_outbox == 0:
-        sys.stdout.write(
-            f"Clean sweep — {len(root_entries)} root sessions checked (Desktop/CLI/IDE), no config changes needed.\n"
-        )
+        sys.stdout.write(json.dumps(output, indent=2) + "\n")
         return 0
-
-    flagged_keys = {item["session_key"] for item in flagged_sessions}
-    ephemeral_cursors: dict[str, dict[str, Any]] = {}
-    for _, bundle, _ in root_entries:
-        if bundle["salted_key"] in flagged_keys:
-            ephemeral_cursors[bundle["salted_key"]] = bundle["cursor"]
-    if ephemeral_cursors:
-        save_json_atomic(state_dir / "last-scan-cursors.json", ephemeral_cursors)
-
-    output = {
-        "schema_version": STATE_SCHEMA_VERSION,
-        "root_sessions_checked": len(root_entries),
-        "skipped_self_audit": skipped_self_audit,
-        "unreadable_sessions": unreadable_sessions,
-        "missing_surfaces": discovery["missing_surfaces"],
-        "unreadable_surfaces": discovery["unreadable_surfaces"],
-        "sandbox_suspected": discovery["sandbox_suspected"],
-        "sandbox_reasons": discovery["sandbox_reasons"],
-        "pending_outbox_count": pending_outbox,
-        "flagged_count": len(flagged_sessions),
-        "single_session_candidates": single_session_candidates,
-        "flagged_sessions": flagged_sessions,
-        "session_cursors": ephemeral_cursors,
-    }
-    sys.stdout.write(json.dumps(output, indent=2) + "\n")
-    return 0
+    finally:
+        os.close(lock_fd)
 
 
 TOP_LEVEL_PROPOSAL_KEYS = frozenset(
@@ -1009,18 +1077,20 @@ ALLOWED_VERIFICATION_PREFIXES = (
     "python3 -m unittest",
     "./antigravity/setup.sh --validate",
     "./antigravity/tests/run_tests.sh",
-    "bash -n ",
-    "shellcheck ",
+    "bash -n",
+    "shellcheck",
     "git diff --stat",
 )
-SHELL_META_RE = re.compile(r"(?:;|&&|\|\||\||`|\$\(|>|<|\n|\r)")
+SHELL_META_RE = re.compile(r"(?:;|&|\||`|\$|>|<|\n|\r|\x00)")
+ISSUE_REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+ISSUE_URL_NUM_RE = re.compile(r"/issues/(\d+)\s*$")
 TOPIC_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,47}$")
 ALLOWED_NEW_TARGET_RES = (
     re.compile(r"^(?:antigravity/skills|shared/skills|\.agents/skills)/[a-z0-9-]+/SKILL\.md$"),
     re.compile(r"^antigravity/\.agents/rules/[a-z0-9-]+\.md$"),
 )
-URL_RE = re.compile(r"(?:https?://|ssh://|\bgit@)", re.IGNORECASE)
-GRANULAR_TS_RE = re.compile(r"(?:\b[0-2]\d:[0-5]\d\b|T\d{2}:\d{2})")
+URL_RE = re.compile(r"(?:(?:https?|ftp|file|ws|wss)://|ssh://|\bgit@)", re.IGNORECASE)
+GRANULAR_TS_RE = re.compile(r"(?:\b\d{1,2}:[0-5]\d\b|T\d{2}:\d{2})")
 LONG_QUOTE_RE = re.compile(r'(?:"[^"]{32,}"|\'[^\']{32,}\')')
 CODE_FENCE_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 GENERIC_WORKSPACE_DIRS = frozenset(
@@ -1063,13 +1133,13 @@ _SANITIZER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("email", re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")),
     ("url", URL_RE),
     ("ipv4", re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")),
-    ("ipv6", re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){3,}[0-9a-fA-F]{1,4}\b")),
+    ("ipv6", re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){1,7}:[0-9a-fA-F]{0,4}\b|\b(?:[0-9a-fA-F]{1,4}:){3,}[0-9a-fA-F]{1,4}\b")),
     ("aws_arn", re.compile(r"\barn:aws:[a-z0-9\-]+:[a-z0-9\-]*:\d{12}:", re.IGNORECASE)),
     ("aws_account_id", re.compile(r"\b\d{12}\b")),
     ("raw_uuid", UUID_RE),
-    ("local_home_path", re.compile(r"(?:/ho" + r"me/|/Us" + r"ers/|C:\\Us" + r"ers\\|/mnt/[a-zA-Z]/Us" + r"ers/)")),
+    ("local_home_path", re.compile(r"(?:/ho" + r"me/|/Us" + r"ers/|[a-zA-Z]:\\Us" + r"ers\\|/mnt/[a-zA-Z]/Us" + r"ers/)", re.IGNORECASE)),
     ("forbidden_local_term", re.compile(r"\b(?:Aurora\s+DX|W" + r"SL2|Distrobox|1Password|self-hosted\s+GitLab|glab)\b", re.IGNORECASE)),
-    ("ai_attribution", re.compile(r"(?:Co-" + r"Authored-By:|Gen" + r"erated by\b)", re.IGNORECASE)),
+    ("ai_attribution", re.compile(r"(?:Co-" + r"Authored-By:|Gen" + r"erated by\b|Writ" + r"ten by\b)", re.IGNORECASE)),
 )
 _ENTROPY_TOKEN_RE = re.compile(r"[A-Za-z0-9!@#$%^&*_\-+=:/?.~]{20,}")
 
@@ -1156,7 +1226,10 @@ def validate_proposals_schema(payload: dict[str, Any], tracked_files: set[str]) 
         _validate_text_field("proposed_change", raw.get("proposed_change"), 500)
 
         ver_cmd = raw.get("verification_cmd")
-        if not isinstance(ver_cmd, str) or not any(ver_cmd.startswith(prefix) for prefix in ALLOWED_VERIFICATION_PREFIXES):
+        if not isinstance(ver_cmd, str) or not any(
+            ver_cmd == prefix or ver_cmd.startswith(prefix + " ")
+            for prefix in ALLOWED_VERIFICATION_PREFIXES
+        ):
             raise ValueError("verification_cmd does not start with an allowlisted prefix")
         if SHELL_META_RE.search(ver_cmd):
             raise ValueError("verification_cmd contains forbidden shell metacharacters")
@@ -1168,10 +1241,10 @@ def _extract_workspace_slugs(raw_path: str, repo_root_name: str) -> set[str]:
     """Extract non-generic >= 4-char workspace directory slugs from a path string."""
     slugs: set[str] = set()
     normalized = raw_path.replace("\\", "/")
-    if repo_root_name and f"/{repo_root_name}" in normalized:
+    parts = [segment.strip().lower() for segment in normalized.split("/") if segment.strip()]
+    if repo_root_name and repo_root_name.lower() in parts:
         return slugs
-    for segment in normalized.split("/"):
-        cleaned = segment.strip().lower()
+    for cleaned in parts:
         if len(cleaned) >= 4 and cleaned not in GENERIC_WORKSPACE_DIRS and re.match(r"^[a-z0-9][a-z0-9._-]+$", cleaned):
             if not re.match(r"^[a-z0-9_-]+\.(?:py|md|json|sh|ts|tsx|go|yml|yaml|txt)$", cleaned):
                 slugs.add(cleaned)
@@ -1336,7 +1409,7 @@ def sanitize_proposal(
                 return False, "blocklist_term"
 
         for match in _ENTROPY_TOKEN_RE.findall(combined):
-            if match in tracked_files or any(match.startswith(t) for t in tracked_files):
+            if match in tracked_files:
                 continue
             if _is_high_entropy_secret(match):
                 return False, "high_entropy_token"
@@ -1517,7 +1590,7 @@ def decide_issue_action(
     if state == "closed":
         if reason == "not_planned":
             return "suppress"
-        closed_dt = _parse_iso_utc(existing.get("closed_at_iso") or existing.get("closed_at"))
+        closed_dt = _parse_iso_utc(existing.get("closed_at") or existing.get("closed_at_iso"))
         started_isos: list[str] = list(opts.get("qualifying_session_started_isos", []))
         if closed_dt is None or not started_isos:
             return "suppress"
@@ -1535,7 +1608,9 @@ def decide_issue_action(
 
     if state == "open":
         last_count = int(existing.get("last_session_count", 0))
-        comment_count = int(existing.get("comment_count", 0))
+        gh_comments = int(existing.get("comments", 0) or 0)
+        tracked_comments = int(existing.get("comment_count", 0) or 0)
+        comment_count = max(gh_comments, tracked_comments)
         if comment_count >= MAX_OPEN_COMMENTS:
             return "suppress"
         if int(proposal.get("distinct_root_sessions", 0)) < last_count + COMMENT_MIN_SESSION_DELTA:
@@ -1620,17 +1695,23 @@ def _persist_local_digest(
     now_utc: datetime.datetime,
     items: list[tuple[str, dict[str, Any], str]],
 ) -> Path:
-    """Write 0600 local digest markdown and `held_local` outbox JSON records."""
+    """Write 0600 local digest markdown and `held_local` outbox JSON records (validating symlinks first)."""
     reports_dir = state_dir / "reports"
     outbox_dir = state_dir / "outbox"
     open_state_dir(reports_dir)
     open_state_dir(outbox_dir)
+    report_path = reports_dir / f"{now_utc.date().isoformat()}-{sweep_id}.md"
+    _assert_not_symlink(report_path)
+    for fp, _, _ in items:
+        _assert_not_symlink(outbox_dir / f"{fp.replace(':', '_')}.json")
+
     sections = [f"# {SKILL_NAME} Local Digest ({now_utc.date().isoformat()})", ""]
     for fp, proposal, body in items:
         save_json_atomic(
             outbox_dir / f"{fp.replace(':', '_')}.json",
             {
                 "fingerprint": fp,
+                "sweep_id": sweep_id,
                 "proposal": proposal,
                 "body": body,
                 "status": "held_local",
@@ -1639,9 +1720,27 @@ def _persist_local_digest(
         )
         sections.append(f"## `{proposal['topic_slug']}` (`{fp}`)")
         sections.append(body)
-    report_path = reports_dir / f"{now_utc.date().isoformat()}-{sweep_id}.md"
     _write_text_atomic_0600(report_path, "\n".join(sections).rstrip() + "\n")
     return report_path
+
+
+def _load_ephemeral_blocklist_terms(state_dir: Path) -> set[str]:
+    """Load ephemeral workspace slugs produced by the most recent scan (never stored in state.json)."""
+    path = state_dir / "last-scan-blocklist.json"
+    if not path.is_file() or path.is_symlink():
+        return set()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        terms = data.get("terms", []) if isinstance(data, dict) else []
+        return {str(term).lower() for term in terms if isinstance(term, str) and len(term) >= 4}
+    except (OSError, json.JSONDecodeError):
+        return set()
+
+
+def _parse_created_issue_number(stdout: str) -> int | None:
+    """Extract the numeric issue ID from `gh issue create` URL stdout."""
+    match = ISSUE_URL_NUM_RE.search(stdout.strip())
+    return int(match.group(1)) if match else None
 
 
 def run_publish(args: argparse.Namespace) -> int:
@@ -1664,24 +1763,39 @@ def run_publish(args: argparse.Namespace) -> int:
 
     try:
         state = load_state(state_dir)
-        raw_payload = json.loads(Path(args.proposals_file).read_text(encoding="utf-8"))
+        try:
+            raw_payload = json.loads(Path(args.proposals_file).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            sys.stdout.write("held back: schema_validation (invalid_json)\n")
+            return 1
+        if not isinstance(raw_payload, dict):
+            sys.stdout.write("held back: schema_validation (not_object)\n")
+            return 1
+
+        raw_contributing = raw_payload.get("contributing_sessions")
+        contributing_sessions: list[str] = (
+            [s for s in raw_contributing if isinstance(s, str) and ":" in s]
+            if isinstance(raw_contributing, list)
+            else []
+        )
+        sweep_id = str(raw_payload.get("sweep_id", now_utc.strftime("%Y%m%d-%H%M%S-00000000")))
         tracked_files: set[str] = (
             set(args.tracked_files)
             if getattr(args, "tracked_files", None) is not None
             else _load_tracked_files(repo_root)
         )
-        contributing_sessions: list[str] = list(raw_payload.get("contributing_sessions", []))
-        sweep_id = str(raw_payload.get("sweep_id", now_utc.strftime("%Y%m%d-%H%M%S-00000000")))
 
         try:
             proposals = validate_proposals_schema(raw_payload, tracked_files)
         except Exception as exc:
-            _quarantine_sessions(state, contributing_sessions, now_utc)
+            if contributing_sessions:
+                _quarantine_sessions(state, contributing_sessions, now_utc)
             save_state_atomic(state_dir, state)
             sys.stdout.write(f"held back: schema_validation ({type(exc).__name__})\n")
             return 1
 
         blocklist = build_auto_blocklist(set(), home, repo_root)
+        blocklist.update(_load_ephemeral_blocklist_terms(state_dir))
         runtime_terms = load_runtime_terms(os.environ, repo_root)
         has_nonempty_blocklist = bool(_load_privacy_blocklist_entries(repo_root))
 
@@ -1716,14 +1830,24 @@ def run_publish(args: argparse.Namespace) -> int:
                 _persist_local_digest(state_dir, sweep_id, now_utc, accepted)
             if not rejected_categories:
                 for key, cur in pending_cursors.items():
-                    state["sessions"][key] = cur
+                    if isinstance(cur, dict):
+                        state["sessions"][key] = _merge_cursor_preserving_quarantine(state["sessions"].get(key), cur)
+                if pending_cursors_path.exists() and not pending_cursors_path.is_symlink():
+                    pending_cursors_path.unlink(missing_ok=True)
+                bl_path = state_dir / "last-scan-blocklist.json"
+                if bl_path.exists() and not bl_path.is_symlink():
+                    bl_path.unlink(missing_ok=True)
             save_state_atomic(state_dir, state)
             return 0
 
         # github-issue mode
         issue_repo = getattr(args, "issue_repo", None)
-        if not issue_repo or "/" not in issue_repo:
+        if not isinstance(issue_repo, str) or not ISSUE_REPO_RE.match(issue_repo):
             sys.stderr.write("Missing valid --issue-repo <owner>/<repo> for github-issue mode.\n")
+            return 1
+        label = getattr(args, "label", "enhancement") or "enhancement"
+        if not isinstance(label, str) or label.startswith("-"):
+            sys.stderr.write("Invalid --label value (must not start with '-').\n")
             return 1
         gh_bin = shutil.which("gh")
         if not gh_bin:
@@ -1741,8 +1865,12 @@ def run_publish(args: argparse.Namespace) -> int:
         if repo_res.returncode != 0:
             sys.stderr.write(f"Failed to inspect repository visibility (exit {repo_res.returncode}).\n")
             return 1
-        repo_info = json.loads(repo_res.stdout)
-        is_private = bool(repo_info.get("isPrivate", False))
+        try:
+            repo_info = json.loads(repo_res.stdout)
+        except json.JSONDecodeError:
+            sys.stderr.write("Invalid JSON returned from gh repo view.\n")
+            return 1
+        is_private = isinstance(repo_info, dict) and repo_info.get("isPrivate") is True
         if not is_private:
             approved_public = bool(getattr(args, "allow_public_repo", False)) and (
                 has_nonempty_blocklist or bool(getattr(args, "confirm_empty_blocklist", False))
@@ -1754,7 +1882,6 @@ def run_publish(args: argparse.Namespace) -> int:
                 save_state_atomic(state_dir, state)
                 return 0
 
-        label = getattr(args, "label", "enhancement") or "enhancement"
         label_res = subprocess.run(
             [gh_bin, "label", "list", "--repo", issue_repo, "--json", "name"],
             capture_output=True,
@@ -1766,7 +1893,12 @@ def run_publish(args: argparse.Namespace) -> int:
         if label_res.returncode != 0:
             sys.stderr.write(f"Failed to list labels (exit {label_res.returncode}).\n")
             return 1
-        existing_labels = {entry.get("name") for entry in json.loads(label_res.stdout) if isinstance(entry, dict)}
+        try:
+            label_rows = json.loads(label_res.stdout)
+        except json.JSONDecodeError:
+            sys.stderr.write("Invalid JSON returned from gh label list.\n")
+            return 1
+        existing_labels = {entry.get("name") for entry in label_rows if isinstance(entry, dict)}
         if label not in existing_labels:
             sys.stderr.write(f"Required label {label!r} not found in {issue_repo}; refusing to create labels.\n")
             return 1
@@ -1788,6 +1920,9 @@ def run_publish(args: argparse.Namespace) -> int:
             ob_path = outbox_dir / f"{fp.replace(':', '_')}.json"
             record = {
                 "fingerprint": fp,
+                "sweep_id": sweep_id,
+                "issue_repo": issue_repo,
+                "contributing_sessions": contributing_sessions,
                 "proposal": proposal,
                 "body": body,
                 "status": "pending_publish",
@@ -1796,7 +1931,8 @@ def run_publish(args: argparse.Namespace) -> int:
             if ob_path.is_file() and not ob_path.is_symlink():
                 try:
                     prev = json.loads(ob_path.read_text(encoding="utf-8"))
-                    if prev.get("status") == "published":
+                    # Skip only retries of the same sweep_id; new sweeps must still evaluate recurrence.
+                    if prev.get("status") == "published" and prev.get("sweep_id") == sweep_id and prev.get("issue_repo") == issue_repo:
                         continue
                 except (OSError, json.JSONDecodeError):
                     pass
@@ -1804,7 +1940,7 @@ def run_publish(args: argparse.Namespace) -> int:
             pending_items.append((ob_path, record))
             seen_fps.add(fp)
 
-        # Retry any previously queued pending_publish outbox items.
+        # Retry only previously queued pending_publish items scoped to this exact issue_repo.
         for ob_path in sorted(outbox_dir.glob("*.json")):
             if ob_path.is_symlink():
                 continue
@@ -1812,16 +1948,21 @@ def run_publish(args: argparse.Namespace) -> int:
                 prev = json.loads(ob_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
-            if isinstance(prev, dict) and prev.get("status") == "pending_publish" and prev.get("fingerprint") not in seen_fps:
+            if (
+                isinstance(prev, dict)
+                and prev.get("status") == "pending_publish"
+                and prev.get("issue_repo") == issue_repo
+                and prev.get("fingerprint") not in seen_fps
+            ):
+                ok_retry, retry_cat = sanitize_proposal(prev.get("proposal", {}), blocklist, tracked_files, runtime_terms)
+                if not ok_retry:
+                    sys.stdout.write(f"held back: {retry_cat or 'sanitizer_error'}\n")
+                    continue
                 pending_items.append((ob_path, prev))
 
-        started_isos = [
-            str(cur["started_at_iso"])
-            for cur in pending_cursors.values()
-            if isinstance(cur, dict) and cur.get("started_at_iso")
-        ]
         created_this_sweep = 0
         had_failure = False
+        had_deferred = False
 
         for ob_path, record in pending_items:
             fp = str(record["fingerprint"])
@@ -1830,6 +1971,14 @@ def run_publish(args: argparse.Namespace) -> int:
             existing_meta = existing_issue
             if existing_issue is not None and fp in state["fingerprints"]:
                 existing_meta = {**state["fingerprints"][fp], **existing_issue}
+
+            rec_sessions = record.get("contributing_sessions")
+            allowed_keys = set(rec_sessions) if isinstance(rec_sessions, list) and rec_sessions else set(contributing_sessions)
+            started_isos = [
+                str(cur["started_at_iso"])
+                for skey, cur in pending_cursors.items()
+                if skey in allowed_keys and isinstance(cur, dict) and cur.get("started_at_iso")
+            ]
 
             action = decide_issue_action(
                 proposal,
@@ -1844,9 +1993,18 @@ def run_publish(args: argparse.Namespace) -> int:
                     "qualifying_session_started_isos": started_isos,
                 },
             )
-            if action in ("suppress", "skip_open_cap", "skip_sweep_cap"):
+            if action in ("skip_open_cap", "skip_sweep_cap"):
+                # Keep cap-deferred items pending_publish so later sweeps pick them up.
+                record["status"] = "pending_publish"
+                record["action"] = action
+                record["updated_at_iso"] = _format_iso_utc(now_utc)
+                save_json_atomic(ob_path, record)
+                had_deferred = True
+                continue
+            if action == "suppress":
                 record["status"] = "published"
                 record["action"] = action
+                record["updated_at_iso"] = _format_iso_utc(now_utc)
                 save_json_atomic(ob_path, record)
                 continue
 
@@ -1881,23 +2039,39 @@ def run_publish(args: argparse.Namespace) -> int:
             record["action"] = action
             record["updated_at_iso"] = _format_iso_utc(now_utc)
             save_json_atomic(ob_path, record)
+
+            prev_fp_state = state["fingerprints"].get(fp, {})
+            prev_comments = max(
+                int((existing_issue or {}).get("comments", 0) or 0),
+                int(prev_fp_state.get("comment_count", 0) or 0),
+            )
             if action == "create":
+                created_num = _parse_created_issue_number(res.stdout) or prev_num
                 created_this_sweep += 1
                 open_audit_count += 1
+                new_comments = 0
+            else:
+                created_num = prev_num
+                new_comments = prev_comments + 1
             state["fingerprints"][fp] = {
-                "issue_number": prev_num,
+                "issue_number": created_num,
                 "state": "open",
                 "state_reason": None,
                 "closed_at_iso": None,
+                "comment_count": new_comments,
                 "last_comment_at_iso": _format_iso_utc(now_utc),
                 "last_session_count": int(proposal.get("distinct_root_sessions", 0)),
             }
 
-        if not had_failure and not rejected_categories:
+        if not had_failure and not had_deferred and not rejected_categories:
             for key, cur in pending_cursors.items():
-                state["sessions"][key] = cur
+                if isinstance(cur, dict):
+                    state["sessions"][key] = _merge_cursor_preserving_quarantine(state["sessions"].get(key), cur)
             if pending_cursors_path.exists() and not pending_cursors_path.is_symlink():
                 pending_cursors_path.unlink(missing_ok=True)
+            bl_path = state_dir / "last-scan-blocklist.json"
+            if bl_path.exists() and not bl_path.is_symlink():
+                bl_path.unlink(missing_ok=True)
         save_state_atomic(state_dir, state)
         return 1 if had_failure else 0
     finally:
