@@ -99,7 +99,6 @@ agent-config/antigravity/
 │   └── test_suite.py                    # Schema, live agy CLI, hook, statusline, setup & privacy tests
 ├── AGENTS.md                            # Repo-local governance & verification gates
 ├── .env.example                         # Local workspace & optional Kiro env template
-├── .gitignore                           # Ignores .env.local, .local/, and generated symlinks
 └── setup.sh                             # Idempotent config materializer & symlink installer
 ```
 
@@ -144,5 +143,5 @@ rm -f ~/.gemini/antigravity-cli/settings.json \
 
 ```bash
 ./setup.sh --validate     # JSON syntax, command(...) rules, executable scripts & bash -n
-./tests/run_tests.sh      # Full behavioral suite (configs, live agy CLI, hooks, setup, privacy)
+./tests/run_tests.sh      # Full suite (configs, dual rule budget, .agents/skills + docs hygiene, hooks, setup, privacy)
 ```
