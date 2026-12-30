@@ -12,7 +12,6 @@ MAX_SCRIPT_LINES = 450
 # Exact post-ruff line counts for tracked scripts/tests still above MAX_SCRIPT_LINES.
 # Tighten or remove entries as each file is refactored below MAX_SCRIPT_LINES.
 LEGACY_LINE_CEILINGS: dict[str, int] = {
-    "antigravity/tests/test_suite.py": 2358,
     "setup.sh": 1650,
     "claude/hooks/bash-write-protect.sh": 905,
     "tests/test_brain_sweep/test_outbox_and_quarantine.py": 761,

@@ -35,10 +35,10 @@ Antigravity CLI v1.5.12+ separates customization discovery from machine runtime 
 ## 2. Rule Budgets & Custom Agent Contract
 
 - **Per-File Cap (`24,000` bytes)**: Every rule file is capped at `24,000` bytes on line boundaries.
-- **Aggregate Rules Budget (`20,000` tokens)**: Always-on rules share AGY's `defaultRulesBudget`. `tests/test_suite.py` computes a conservative heuristic estimate (`~4` chars/token or `~1.33` words/token, not a deployment tokenizer) across deployed text, including the `128`-byte header from root `setup.sh` (`render_shared_rule()`):
+- **Aggregate Rules Budget (`20,000` tokens)**: Always-on rules share AGY's `defaultRulesBudget`. `tests/hygiene_helpers.py` and `tests/test_rules_skills_and_docs.py` compute a conservative heuristic estimate (`~4` chars/token or `~1.33` words/token, not a deployment tokenizer) across deployed text, including the `128`-byte header from root `setup.sh` (`render_shared_rule()`):
   - **Global ceiling**: under `3,300` est. tokens (`shared/AGENTS.md`, generated header, and every `always_on` rule under `.agents/rules/`, excluding generated `shared-standards.md`).
   - **Combined ceiling**: under `4,000` est. tokens (global text plus `antigravity/AGENTS.md` and any root `AGENTS.md`/`GEMINI.md` or `antigravity/GEMINI.md`).
-  - **Expiring override**: raising either cap requires lockstep updates to `MAX_GLOBAL_RULE_TOKENS` / `MAX_COMBINED_RULE_TOKENS` in `tests/test_suite.py` and exactly one `rule-budget-override` HTML comment holding JSON (`approved_global_cap`, `approved_combined_cap`, `ablation_audit_ref`, `approved_by_human_pr`, non-placeholder `>= 20`-char `rejected_alternatives` for `mechanical_check`, `on_demand_skill`, and `model_decision_rule`, `approved_on`, and `expires_on` within `90` days and not expired). Hard ceilings are `3,700` global and `4,500` combined.
+  - **Expiring override**: raising either cap requires lockstep updates to `MAX_GLOBAL_RULE_TOKENS` / `MAX_COMBINED_RULE_TOKENS` in `tests/schemas.py` and exactly one `rule-budget-override` HTML comment holding JSON (`approved_global_cap`, `approved_combined_cap`, `ablation_audit_ref`, `approved_by_human_pr`, non-placeholder `>= 20`-char `rejected_alternatives` for `mechanical_check`, `on_demand_skill`, and `model_decision_rule`, `approved_on`, and `expires_on` within `90` days and not expired). Hard ceilings are `3,700` global and `4,500` combined.
 - **Custom Agent Frontmatter**:
   - **[code-auditor.md](../.agents/agents/code-auditor.md)**: `subagent: true` and `mainAgent: true` so both `invoke_subagent` and `agy agents` / `agy --agent code-auditor` discover it (`model: pro`, `commandExecutionPolicy: sandbox`, `tools: [read_file, run_command]`, supporting **Code/Config Audit** and **Spec Review** modes).
   - **Specialist Reviewers** ([upgrade-provenance-reviewer.md](../.agents/agents/upgrade-provenance-reviewer.md), [state-transition-reviewer.md](../.agents/agents/state-transition-reviewer.md), [delivery-boundary-reviewer.md](../.agents/agents/delivery-boundary-reviewer.md)): `subagent: true`, `mainAgent: false`, `model: inherit`, `commandExecutionPolicy: sandbox`, `tools: [read_file, run_command]`; invoked via `invoke_subagent` with full context to run isolated disposable-checkout fixtures without mutating candidate repo files.
@@ -75,7 +75,7 @@ Reads AGY's stdin JSON (`model`, `cwd`, `vcs.branch`, `context_window.used_perce
 
 ---
 
-## 5. Behavioral Test Harness ([tests/test_suite.py](../tests/test_suite.py))
+## 5. Behavioral Test Harness ([tests/run_tests.sh](../tests/run_tests.sh))
 
 Executed via `./tests/run_tests.sh`:
 
