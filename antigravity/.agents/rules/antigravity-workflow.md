@@ -13,7 +13,7 @@ trigger: always_on
 ## 2. Subagent & Review Delegation
 - Delegate broad multi-file exploration to `research` to keep raw outputs out of the cached prefix.
 - Before concluding `>= 3`-file, shared-helper/schema, hook/permission, or non-trivial changes, run `code-auditor` (`pro`, read-only; or `/ponytail-review`); require `state-transition-reviewer` or `code-auditor` on lock/cache/parser/confinement remediation diffs before external review.
-- After verification passes, match review handoff to `SessionStart` mode: in `AGY-only`, invoke `code-auditor`/specialists via `invoke_subagent` (never emit a copy-ready reviewer prompt unless a fresh-session handoff is requested); in `AGY+Codex` (`$spec-plan-critic`/`$diff-review`) or `AGY+Claude` (`code-reviewer`), emit a copy-ready prompt pinned to SHA/diff, spec, checks, and invariants—and ask whether to commit or continue review.
+- After verification passes, match review handoff to `SessionStart` mode: in `AGY-only`, invoke `code-auditor`/specialists via `invoke_subagent` (never emit a copy-ready reviewer prompt unless a fresh-session handoff is requested); in `AGY+Codex` (`$spec-plan-critic`/`$diff-review`) or `AGY+Claude` (`code-reviewer`), emit a copy-ready prompt pinned to SHA/diff, spec, checks, and invariants; ask whether to commit only if unsettled.
 - For targeted risk classes, give 1–2 specialists the SHA/diff, spec sections, prior finding, fixture, and expected outcome (no inherited history):
   - `upgrade-provenance-reviewer`: persisted data, schema defaults, identity, upgrades
   - `state-transition-reviewer`: locks, authorization, revisions, limits, async editors
