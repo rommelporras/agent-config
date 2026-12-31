@@ -1,11 +1,11 @@
 ---
 name: correct
 description: >-
-  Mine a repository for mistakes agents keep repeating and prevent each
-  structurally: architecture first, then types/lints/CI naming the replacement,
-  then behavioral tests, and docs last. Use for /correct or hardening a repo
-  against recurring agent errors. Don't use for session telemetry or
-  agent-config harness audits (use retro).
+  Use only when explicitly invoked via /correct or $correct. Mine a repository
+  for mistakes agents keep repeating and prevent each structurally: architecture
+  first, then types/lints/CI naming the replacement, then behavioral tests, and
+  docs last. Don't use for session telemetry or agent-config harness audits
+  (use retro).
 ---
 
 # Correct (`/correct` / `$correct`)

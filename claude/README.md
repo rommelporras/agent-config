@@ -122,7 +122,7 @@ On Linux, native sandboxing requires `bubblewrap` and `socat` installed on the h
 Evaluated by Claude Code before tools execute:
 
 - Secret files & credential directories: `Read(.env)`, `Read(.env.*)`, `Read(~/.ssh/**)`, `Read(~/.aws/**)`, `Read(~/.gnupg/**)`, `Read(~/.config/gh/**)`, `Read(~/.git-credentials)`, `Read(~/.docker/**)`, `Read(~/.kube/**)`
-- Self-modification protection: `Edit`/`Write` denied on `~/.claude/settings.json`, `./.claude/settings.json`, and `./.claude/settings.local.json`
+- Self-modification protection: `Edit`/`Write` denied on `~/.claude/settings.json`, `./.claude/settings.json`, `./.claude/settings.local.json`, `~/.claude/hooks/**`, and `./.claude/hooks/**`
 
 ### Layer 3 — Fail-Closed `PreToolUse` Hooks (`hooks/`)
 

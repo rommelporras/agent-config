@@ -24,6 +24,7 @@ Run the pure Python 3.12 stdlib scanner (never opens `transcript_full.jsonl`):
 python3 .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py scan \
   [--brain-dir <abs-path> ...] \
   [--state-dir <abs-path>] \
+  [--repo-root <abs-path>] \
   [--days 30] \
   [--min-age-minutes 15] \
   [--max-flagged-sessions 10]
@@ -62,6 +63,7 @@ Run the sole mutating boundary (never run raw `gh issue create` or `gh issue com
 python3 .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py publish \
   --proposals-file <state-dir>/staged-proposals.json \
   [--state-dir <abs-path>] \
+  [--repo-root <abs-path>] \
   [--publish-mode local|github-issue] \
   [--issue-repo <owner>/<repo>] \
   [--allow-public-repo] \
