@@ -5,7 +5,7 @@
 - **Audit spec and revision** —
 - **Approved branch and baseline SHA** —
 - **Approval** — Pending. Record approval and the accepted decision IDs against this plan.
-- **Protected worktree paths** — Record pre-existing dirty/staged/untracked paths with their `git status --short` markers. Use `None` for a clean tree.
+- **Protected worktree paths** — Record pre-existing dirty/staged/untracked paths with their `git status --short --untracked-files=all` markers. Use `None` for a clean tree.
 
 ## Global Guardrails
 
@@ -16,7 +16,7 @@
 
 1. Set `IN_PROGRESS`. Record the exact files, preserved contracts, and baseline commands. Capture the expected RED for a fix or a passing characterization for a refactor.
 2. Run the focused tests and relevant repo gates after the change. Record exact pass/fail/skip counts and gaps, and stop on an unexplained failure. Record in-flight files and the next exact action before a pause.
-3. Prepare `DONE` or `HOST_PENDING` with `AWAITING_COMMIT_SHA`. Stage explicit slice files and `plan.md` using `git add -- ...`. Check `git diff --cached --name-only` and `git diff --cached --check`. Verify the branch and commit once with `Audit-Slice: <ID>`.
+3. Prepare `DONE` or `HOST_PENDING` with `AWAITING_COMMIT_SHA`. Stage the approved changed paths and `plan.md` using `git --literal-pathspecs add -- ...`. Require `git diff --cached --name-only --no-renames -z` to list exactly those paths, `git --literal-pathspecs diff --quiet -- ...` on those paths to confirm the index matches the verified worktree and ledger, and `git diff --cached --check` to pass. Verify the branch and commit once with `Audit-Slice: <ID>`.
 4. Write the resulting SHA to the ledger. Commit only with the next slice, so the final SHA may remain as the sole unstaged plan change.
 
 A terminal row is skippable only when the matching commit and its checkpoint are verified in the approved branch history. If no commit exists and the staged/worktree diff matches the recorded slice, resume at its verification or commit gate. If the commit exists but the SHA cell still says `AWAITING_COMMIT_SHA`, verify the trailer and committed checkpoint, then fill the SHA without repeating the slice. Stop on ambiguous or competing edits.
@@ -61,3 +61,5 @@ Use `None` when there are no open decisions. Repeat the row through `Dn` as need
 - **Commands** — Link to the slice's exact commands and working directories above.
 - **Expected results** — Observable success, failure signals, and evidence to capture.
 - **Record results** — Date, revision, observed output summary, and unresolved gaps.
+
+Use the [cross-harness recovery acceptance runbook](recovery-acceptance.md) to exercise both interruption points in a disposable repository.
