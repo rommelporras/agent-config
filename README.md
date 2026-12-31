@@ -1,7 +1,7 @@
-# agent-config
+# tethys
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/rommelporras/agent-config)](https://github.com/rommelporras/agent-config/releases)
+[![Latest Release](https://img.shields.io/github/v/release/rommelporras/tethys)](https://github.com/rommelporras/tethys/releases)
 [![Changelog](https://img.shields.io/badge/changelog-CHANGELOG.md-blue)](CHANGELOG.md)
 
 Personal global configuration for AI coding agents — **Google Antigravity**, **OpenAI Codex**, and opt-in **Claude Code**. Shared rules and skills live in `shared/`, and `./setup.sh` installs them into `$HOME` with preflight checks, backups, and `--rollback` without writing tool-specific files into external repos.
@@ -22,8 +22,8 @@ Active harnesses resolve in order: `--harnesses <list>` > `ACTIVE_HARNESSES` env
 Requires `bash`, GNU coreutils, `flock`, and `python3` (`jq` and `shellcheck` recommended for hooks and lint checks).
 
 ```bash
-git clone https://github.com/rommelporras/agent-config.git ~/personal/agent-config
-cd ~/personal/agent-config
+git clone https://github.com/rommelporras/tethys.git ~/personal/tethys
+cd ~/personal/tethys
 
 # Optional: persist active harnesses locally (defaults to antigravity-only)
 mkdir -p .local && cp harnesses.env.example .local/harnesses.env
@@ -36,13 +36,13 @@ mkdir -p .local && cp harnesses.env.example .local/harnesses.env
 
 Useful commands:
 - Enable another harness for one run: `./setup.sh --harnesses antigravity,codex` or `./setup.sh --harnesses antigravity,claude`
-- Roll back an install: `./setup.sh --rollback ~/.agent-config-backup/<timestamp>`
+- Roll back an install: `./setup.sh --rollback ~/.tethys-backup/<timestamp>`
 - Optional Antigravity `.local/` templates or plugins: `./antigravity/setup.sh --materialize-only` or `./antigravity/setup.sh --plugins`
 
 ## Repository Layout
 
 ```text
-agent-config/
+tethys/
 ├── setup.sh                # Cross-harness installer (--dry-run, --check, --harnesses, --rollback)
 ├── scripts/setup/          # Modular libraries sourced by setup.sh
 ├── harnesses.env.example   # Template for gitignored .local/harnesses.env
@@ -75,7 +75,7 @@ Skills are linked individually (never as a whole-directory symlink) so project-l
 
 - **Layering**: Project-level `AGENTS.md`, `.agents/`, and `CLAUDE.md` files override or extend global rules.
 - **Enforcement**: [shared/AGENTS.md](shared/AGENTS.md) defines operating rules (credential hygiene, read-only cloud/IaC CLIs, git safety); enforcement comes from each harness's sandbox, `settings.json` deny lists, and Claude's fail-closed `PreToolUse` hooks.
-- **Isolation**: `./setup.sh` refuses to write into `~/.kiro`, paths in `AGENT_CONFIG_FORBIDDEN_PATHS`, or `~/.claude` unless `claude` is explicitly enabled, and records a backup manifest for every run.
+- **Isolation**: `./setup.sh` refuses to write into `~/.kiro`, paths in `TETHYS_FORBIDDEN_PATHS`, or `~/.claude` unless `claude` is explicitly enabled, and records a backup manifest for every run.
 
 ## Verification
 

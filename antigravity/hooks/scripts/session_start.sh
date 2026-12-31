@@ -6,8 +6,8 @@ resolve_active_harnesses_label() {
   local script_dir repo_root env_file
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
   repo_root="$(cd "${script_dir}/../../.." && pwd -P)"
-  if [ -n "${AGENT_CONFIG_HARNESSES_ENV:-}" ]; then
-    env_file="${AGENT_CONFIG_HARNESSES_ENV}"
+  if [ -n "${TETHYS_HARNESSES_ENV:-}" ]; then
+    env_file="${TETHYS_HARNESSES_ENV}"
   else
     if [ -L "${repo_root}/.local" ]; then
       printf '%s' "${default_label}"

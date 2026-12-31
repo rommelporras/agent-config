@@ -116,6 +116,6 @@ class SetupInputTests(InstallerFixture):
         # Passing a glob pattern matching everything in checkout must NOT forbid ~/.gemini unless literally matching.
         res = self.run_setup(
             "--dry-run",
-            env_overrides={"AGENT_CONFIG_FORBIDDEN_PATHS": str(self.home / ".gem*")},
+            env_overrides={"TETHYS_FORBIDDEN_PATHS": str(self.home / ".gem*")},
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

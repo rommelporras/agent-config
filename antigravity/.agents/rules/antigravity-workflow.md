@@ -22,4 +22,4 @@ trigger: always_on
 ## 3. Sandbox & Learning Nudge
 - Operate inside `"enableTerminalSandbox": true` (`--sandbox`, `"agentMode": "auto"`) and respect `Deny > Ask > Allow`.
 - Append a 1-line `/learn` (single fix) or `retro` skill (session audit) nudge ONLY after a user correction or `>= 2` retries/permission blocks on the same issue; stay silent when clean and never auto-edit config files.
-- For approved `/learn`/`retro` edits to `agent-config`, use `feature/*` in its source repo, run `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, and open a PR per `shared/AGENTS.md` (never direct-commit `main` or auto-push).
+- For approved `/learn`/`retro` edits to `tethys`, use `feature/*` in its source repo, run `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, and open a PR per `shared/AGENTS.md` (never direct-commit `main` or auto-push).

@@ -11,7 +11,7 @@ class TestCodexRollbackAndRetirement(InstallerFixture):
 
     def test_legacy_rollback_preserves_config_and_reports_backup(self):
         self.config.parent.mkdir()
-        old_backup = self.home / ".agent-config-backup/setup-legacy"
+        old_backup = self.home / ".tethys-backup/setup-legacy"
         old_backup.mkdir(parents=True)
         original = old_backup / "codex-config.toml.orig"
         original.write_text('service_tier = "default"\n')
@@ -95,7 +95,7 @@ class TestCodexRollbackAndRetirement(InstallerFixture):
             (self.checkout / "codex/agents/reviewer.toml").read_bytes()
         )
 
-        legacy_backup = self.home / ".agent-config-backup/setup-prior"
+        legacy_backup = self.home / ".tethys-backup/setup-prior"
         legacy_backup.mkdir(parents=True)
         (legacy_backup / "manifest.tsv").write_text(
             "ACTION\tDEST\tBACKUP_OR_SOURCE\tEXTRA\n"
@@ -193,7 +193,7 @@ class TestCodexRollbackAndRetirement(InstallerFixture):
         self.assert_success(env_overrides=self.CODEX_ENV)
         outside = self.home / "outside.txt"
         outside.write_text("keep\n")
-        bad_backup = self.home / ".agent-config-backup/setup-invalid"
+        bad_backup = self.home / ".tethys-backup/setup-invalid"
         (bad_backup / "items").mkdir(parents=True)
 
         # Case 1: unmanaged destination

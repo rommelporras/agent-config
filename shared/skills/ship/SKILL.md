@@ -9,7 +9,7 @@ description: >-
 
 # Ship & Release (`/ship` / `$ship`)
 
-Two-stage shipping and release workflow. Inside `agent-config`, the workspace-local `.agents/skills/ship/SKILL.md` retains precedence for `agent-config` releases.
+Two-stage shipping and release workflow. Inside `tethys`, the workspace-local `.agents/skills/ship/SKILL.md` retains precedence for `tethys` releases.
 
 ## Stage 1 — Land Feature Branch (When on `feature/*`)
 

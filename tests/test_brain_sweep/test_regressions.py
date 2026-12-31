@@ -23,7 +23,7 @@ class TestBrainSweepRegressions(BrainSweepTestCase):
             root = Path(tmp)
             home = root / "home" / "alice"
             home.mkdir(parents=True)
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             fake_repo.mkdir()
             paths = {
                 str(home / ".gemini" / "antigravity" / "brain" / "sess" / "agents" / "sentinel" / "hooks" / "out.md"),
@@ -112,7 +112,7 @@ class TestBrainSweepRegressions(BrainSweepTestCase):
                         days=30,
                         min_age_minutes=15,
                         max_flagged_sessions=10,
-                        repo_root=root / "agent-config",
+                        repo_root=root / "tethys",
                         home=home,
                         now_utc=self.now_utc,
                     )

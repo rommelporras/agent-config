@@ -31,10 +31,10 @@ check_not_forbidden() {
       fi
       ;;
   esac
-  if [ -n "${AGENT_CONFIG_FORBIDDEN_PATHS:-}" ]; then
+  if [ -n "${TETHYS_FORBIDDEN_PATHS:-}" ]; then
     local extra_item extra_rp
     local -a extra_items=()
-    IFS=':' read -r -d '' -a extra_items < <(printf '%s\0' "${AGENT_CONFIG_FORBIDDEN_PATHS}")
+    IFS=':' read -r -d '' -a extra_items < <(printf '%s\0' "${TETHYS_FORBIDDEN_PATHS}")
     for extra_item in "${extra_items[@]}"; do
       [ -n "${extra_item}" ] || continue
       extra_rp="$(readlink -m "${extra_item}" 2>/dev/null || true)"

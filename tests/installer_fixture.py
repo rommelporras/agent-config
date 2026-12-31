@@ -75,6 +75,6 @@ class InstallerFixture(unittest.TestCase):
         return result.stdout + result.stderr
 
     def get_backup(self):
-        backups = list((self.home / ".agent-config-backup").glob("setup-*"))
+        backups = list((self.home / ".tethys-backup").glob("setup-*"))
         self.assertEqual(len(backups), 1)
         return backups[0]

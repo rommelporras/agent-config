@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 SKILL_NAME = "learn-brain-sweep"
-DEFAULT_STATE_REL = Path("agent-config") / SKILL_NAME
+DEFAULT_STATE_REL = Path("tethys") / SKILL_NAME
 LOCK_EXIT_CODE = 75
 STATE_SCHEMA_VERSION = "1"
 HEAD_HASH_BYTES = 4096
@@ -66,7 +66,7 @@ class LockBusyError(RuntimeError):
 
 
 def resolve_repo_root() -> Path:
-    """Resolve agent-config repository root by walking parent directories, falling back to CWD."""
+    """Resolve tethys repository root by walking parent directories, falling back to CWD."""
     current_path = Path(__file__).resolve()
     for parent_dir in current_path.parents:
         if (parent_dir / "setup.sh").is_file() and (parent_dir / "shared" / "AGENTS.md").is_file():

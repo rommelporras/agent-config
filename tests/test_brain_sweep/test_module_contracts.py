@@ -64,7 +64,7 @@ class TestBrainSweepModuleContracts(BrainSweepTestCase):
             session_dir = root / "session"
             session_dir.mkdir()
             (session_dir / "learning_proposal.md").write_text("# Proposal\n", encoding="utf-8")
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             fake_repo.mkdir()
             home_gemini_cfg = root / "home" / ".gemini" / "config" / "rules" / "custom.md"
 
@@ -115,7 +115,7 @@ class TestBrainSweepModuleContracts(BrainSweepTestCase):
             root = Path(temp_dir)
             home = root / "home"
             home.mkdir()
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             local_dir = fake_repo / ".local"
             local_dir.mkdir(parents=True)
             tracked_file = fake_repo / "sentinel_module" / "entry.py"

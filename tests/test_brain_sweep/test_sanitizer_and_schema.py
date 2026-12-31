@@ -67,7 +67,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             root = Path(tmp)
             home = root / "home"
             home.mkdir()
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             (fake_repo / ".local").mkdir(parents=True)
             (fake_repo / ".env.local").write_text("AGY_PRIMARY_WORKSPACE=/work/acme-billing\n", encoding="utf-8")
             (fake_repo / ".local" / "mcp_config.json").write_text(
@@ -131,7 +131,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
                         days=30,
                         min_age_minutes=15,
                         max_flagged_sessions=10,
-                        repo_root=root / "agent-config",
+                        repo_root=root / "tethys",
                         home=home,
                         now_utc=self.now_utc,
                     )
@@ -156,16 +156,16 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 self.scanner.run_publish(
-                    self._pub_ns(staged, state_dir, root / "agent-config", home, publish_mode="local")
+                    self._pub_ns(staged, state_dir, root / "tethys", home, publish_mode="local")
                 )
             self.assertIn("held back: blocklist_term", buf.getvalue())
 
 
     def test_validator_and_sanitizer_bypass_regressions(self) -> None:
-        # 1. Exact path segment match for agent-config (not substring).
+        # 1. Exact path segment match for tethys (not substring).
         self.assertIn(
             "secret-client",
-            self.scanner._extract_workspace_slugs("/work/secret-client/agent-config-notes/a.py", "agent-config"),
+            self.scanner._extract_workspace_slugs("/work/secret-client/tethys-notes/a.py", "tethys"),
         )
         # 2. Exact tracked-file match for entropy check (not startswith).
         high_ent = "aB3$kL9@mN2#pQ7!rT5%xZ8&"
@@ -290,7 +290,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             (fake_repo / "antigravity" / ".local").mkdir(parents=True)
             (fake_repo / "antigravity" / ".env.local").write_text(
                 'AGY_PRIMARY_WORKSPACE="/work/secret-aurora-app"\n', encoding="utf-8"
@@ -337,7 +337,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             home = root / "home"
             cli_dir = home / ".gemini" / "antigravity-cli"
             cli_dir.mkdir(parents=True)
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             (fake_repo / ".local").mkdir(parents=True)
 
             target_settings = root / "outside_settings.json"

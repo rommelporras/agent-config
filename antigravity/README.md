@@ -55,7 +55,7 @@ For multi-session work, explicitly invoke `/checkpointed-code-audit` to write a 
 ## Repository Blueprint
 
 ```text
-agent-config/antigravity/
+tethys/antigravity/
 ├── .agents/
 │   ├── agents/
 │   │   ├── code-auditor.md              # Independent read-only pro reviewer & spec auditor
@@ -65,7 +65,7 @@ agent-config/antigravity/
 │   ├── rules/
 │   │   ├── antigravity-workflow.md      # Antigravity orchestrator, subagent & sandbox rules
 │   │   └── shared-standards.md          # Generated from ../shared/AGENTS.md by ../setup.sh (gitignored)
-│   └── mcp_config.json -> .local/mcp_config.json  # Standalone setup.sh only (gitignored; not created in agent-config)
+│   └── mcp_config.json -> .local/mcp_config.json  # Standalone setup.sh only (gitignored; not created in tethys)
 ├── docs/
 │   ├── TODO.md                          # Active session handoff & improvement backlog
 │   ├── architecture-and-safety.md       # Precedence, symlinks, sandbox, deny matrix & test suite

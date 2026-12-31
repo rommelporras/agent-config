@@ -1,6 +1,6 @@
 # Architecture, Hooks, Sandbox & Testing Guide
 
-Technical reference for how `agent-config/antigravity` layers global vs. workspace customizations, enforces read-only cloud/IaC safety, and verifies everything with behavioral tests.
+Technical reference for how `tethys/antigravity` layers global vs. workspace customizations, enforces read-only cloud/IaC safety, and verifies everything with behavioral tests.
 
 ---
 
@@ -26,7 +26,7 @@ Antigravity CLI v1.5.12+ separates customization discovery from machine runtime 
 | `.agents/rules/` | `~/.gemini/config/rules` | **Global** ([antigravity-workflow.md](../.agents/rules/antigravity-workflow.md) + generated `shared-standards.md` from [shared/AGENTS.md](../../shared/AGENTS.md)) |
 | `.agents/agents/` | `~/.gemini/config/agents` | **Global** ([code-auditor.md](../.agents/agents/code-auditor.md), [upgrade-provenance-reviewer.md](../.agents/agents/upgrade-provenance-reviewer.md), [state-transition-reviewer.md](../.agents/agents/state-transition-reviewer.md), [delivery-boundary-reviewer.md](../.agents/agents/delivery-boundary-reviewer.md)) |
 | `skills/*` + `../shared/skills/*` | `~/.gemini/config/skills/*` | **Global (21 symlinks: 6 dedicated + 15 shared)** ([blast-radius](../../shared/skills/blast-radius/SKILL.md), [checkpointed-code-audit](../../shared/skills/checkpointed-code-audit/SKILL.md), [checkpointed-slice-executor](../../shared/skills/checkpointed-slice-executor/SKILL.md), [commit](../skills/commit/SKILL.md), [correct](../../shared/skills/correct/SKILL.md), [design-spec](../skills/design-spec/SKILL.md), [diff-review](../../shared/skills/diff-review/SKILL.md), [go-systems-security](../../shared/skills/go-systems-security/SKILL.md), [handoff](../../shared/skills/handoff/SKILL.md), [humanizer](../../shared/skills/humanizer/SKILL.md), [in-your-own-words](../skills/in-your-own-words/SKILL.md), [investigate-first](../../shared/skills/investigate-first/SKILL.md), [migration](../../shared/skills/migration/SKILL.md), [milestone-signoff](../skills/milestone-signoff/SKILL.md), [no-comments](../../shared/skills/no-comments/SKILL.md), [python-systems-sre](../../shared/skills/python-systems-sre/SKILL.md), [react-vite-ts](../skills/react-vite-ts/SKILL.md), [retro](../skills/retro/SKILL.md), [ship](../../shared/skills/ship/SKILL.md), [spec-plan-critic](../../shared/skills/spec-plan-critic/SKILL.md), [surgical-patch](../../shared/skills/surgical-patch/SKILL.md)) |
-| `.local/mcp_config.json` | `.agents/mcp_config.json` | **Standalone `antigravity/setup.sh` only** (not linked by root `../setup.sh` inside `agent-config`) |
+| `.local/mcp_config.json` | `.agents/mcp_config.json` | **Standalone `antigravity/setup.sh` only** (not linked by root `../setup.sh` inside `tethys`) |
 
 > **Zero Pollution**: External projects inherit all global rules, agents, skills, `SessionStart` discovery, and `settings.json` permissions from `~/.gemini/` without writing AGY-only files (`GEMINI.md`, `.agents/`, `hooks.json`) into external repositories (while reading a repository's own vendor-neutral root `AGENTS.md` read-only when present).
 

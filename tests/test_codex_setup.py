@@ -212,13 +212,13 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assert_success(env_overrides=self.CODEX_ENV)
         (self.home / ".codex/agents/reviewer.toml").write_bytes(b"drift\n")
         self.assert_success(env_overrides=self.CODEX_ENV)
-        backups = list((self.home / ".agent-config-backup").glob("setup-*"))
+        backups = list((self.home / ".tethys-backup").glob("setup-*"))
         self.assertEqual(len(backups), 2)
         for backup in backups:
             self.assertTrue((backup / "manifest.tsv").is_file())
 
     def test_concurrent_install_waits_on_backup_root_lock_and_rejects_fifo(self):
-        backup_root = self.home / ".agent-config-backup"
+        backup_root = self.home / ".tethys-backup"
         os.mkfifo(backup_root)
         fifo_res = self.run_setup(env_overrides=self.CODEX_ENV)
         self.assertNotEqual(fifo_res.returncode, 0)
@@ -312,11 +312,11 @@ class TestCodexConfigOwnership(InstallerFixture):
         self.assertFalse((custom_codex_home / "agents/reviewer.toml").exists())
 
         # Re-install and select the newly created backup directory by set difference.
-        before_backups = set((self.home / ".agent-config-backup").glob("setup-*"))
+        before_backups = set((self.home / ".tethys-backup").glob("setup-*"))
         self.assert_success(
             env_overrides={**self.CODEX_ENV, "CODEX_HOME": str(custom_codex_home)}
         )
-        after_backups = set((self.home / ".agent-config-backup").glob("setup-*"))
+        after_backups = set((self.home / ".tethys-backup").glob("setup-*"))
         new_backups = after_backups - before_backups
         self.assertEqual(len(new_backups), 1)
         second_backup = next(iter(new_backups))

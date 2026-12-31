@@ -137,11 +137,11 @@ class AntigravitySettingsTests(InstallerFixture):
 
         check = self.run_setup("--check")
         self.assertEqual(check.returncode, 2, check.stdout + check.stderr)
-        before_backups = set((self.home / ".agent-config-backup").glob("setup-*"))
+        before_backups = set((self.home / ".tethys-backup").glob("setup-*"))
         self.assert_success()
         self.assertEqual(stat.S_IMODE(self.live_settings.stat().st_mode), 0o600)
 
-        after_backups = set((self.home / ".agent-config-backup").glob("setup-*"))
+        after_backups = set((self.home / ".tethys-backup").glob("setup-*"))
         new_backups = after_backups - before_backups
         self.assertEqual(len(new_backups), 1)
         self.assert_success("--rollback", str(next(iter(new_backups))))

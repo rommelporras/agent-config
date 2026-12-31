@@ -202,7 +202,7 @@ class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
     def test_learning_proposal_three_state_classifier(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             fake_repo.mkdir()
 
             def make_sess(name: str) -> Path:
@@ -216,7 +216,7 @@ class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):
                 "tool_calls": [{"name": "write_file", "args": {"Path": "/tmp/x/learning_proposal.md"}}],
             }
 
-            # 1. Absolute agent-config write -> APPLIED_IN_REPO
+            # 1. Absolute tethys write -> APPLIED_IN_REPO
             s_abs = make_sess("s_abs")
             self.assertEqual(
                 self.scanner.classify_learning_proposal(

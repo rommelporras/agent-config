@@ -254,11 +254,11 @@ PYEOF
 main() {
     parse_args "$@"
 
-    # Prevent clobbering root setup.sh's per-skill symlinks and pinned MCP config inside agent-config.
+    # Prevent clobbering root setup.sh's per-skill symlinks and pinned MCP config inside tethys.
     if [ -f "${SCRIPT_DIR}/../setup.sh" ] && [ -d "${SCRIPT_DIR}/../shared/skills" ] \
        && [ "$VALIDATE" = false ] && [ "$MATERIALIZE_ONLY" = false ] \
        && [ "$INSTALL_PLUGINS" = false ]; then
-        echo "[ERROR] Inside agent-config, run ../setup.sh to link ~/.gemini/ and ~/.codex/, or use ./setup.sh --materialize-only for .local/ generation." >&2
+        echo "[ERROR] Inside tethys, run ../setup.sh to link ~/.gemini/ and ~/.codex/, or use ./setup.sh --materialize-only for .local/ generation." >&2
         exit 1
     fi
 
