@@ -59,7 +59,7 @@ Run on `main` (either directly or after Stage 1 for a milestone/release).
      1. Delete the unpushed local tag: `git tag -d v<VERSION>`.
      2. Run `git fetch origin` and confirm `git log --oneline origin/main..HEAD` shows only the release commit; then move it to `feature/release-v<VERSION>` and rewind local `main` cleanly (`git checkout -b feature/release-v<VERSION> HEAD && git branch -f main origin/main`; never `git reset --hard` or `git push --force`).
      3. Run `git push -u origin feature/release-v<VERSION>`, open a ready-for-review PR (`gh pr create`), run `gh pr checks --watch` if `.github/workflows/` exists, and respect repo rules requiring maintainer merge (otherwise merge on green using the configured merge method).
-     4. After merge, run `git checkout main && git pull --ff-only origin main && git branch -d feature/release-v<VERSION>`, re-create `git tag -a v<VERSION> -m "v<VERSION> - <Short Title>"` on merged `main`, and run `git push origin v<VERSION>`.
+     4. After merge, run `git checkout main && git pull --ff-only origin main`, re-create `git tag -a v<VERSION> -m "v<VERSION> - <Short Title>"` on merged `main`, and run `git push origin v<VERSION>` (delete the local `feature/release-v<VERSION>` branch afterwards if still present).
    - If `git push` fails due to missing credentials in the agent shell, **stop cleanly**, print `git push origin main && git push origin v<VERSION>` for the user's terminal, and resume Step 7 once confirmed.
    - Verify the tag is on `origin` (`git ls-remote origin "refs/tags/v<VERSION>"`) before creating the GitHub Release.
 7. **Create GitHub Release (Safe Heredoc)**:

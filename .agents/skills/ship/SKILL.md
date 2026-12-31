@@ -49,7 +49,7 @@ Repo-local release workflow for `agent-config`. Never run without explicit user 
      1. Delete the unpushed local tag: `git tag -d v<VERSION>`.
      2. Run `git fetch origin` and confirm `git log --oneline origin/main..HEAD` shows only the release commit; then move it to `feature/release-v<VERSION>-changelog` and rewind local `main` cleanly (`git checkout -b feature/release-v<VERSION>-changelog HEAD && git branch -f main origin/main`; never `git reset --hard` or `git push --force`).
      3. Run `git push -u origin feature/release-v<VERSION>-changelog`, open a ready-for-review PR (`gh pr create`), wait for CI (`gh pr checks --watch`), and leave the PR open for maintainer merge (per `shared/AGENTS.md`).
-     4. Once the maintainer confirms merge, run `git checkout main && git pull --ff-only origin main && git branch -d feature/release-v<VERSION>-changelog`, re-create `git tag -a v<VERSION> -m "v<VERSION> - <Short Title>"` on merged `main`, and run `git push origin v<VERSION>`.
+     4. Once the maintainer confirms merge, run `git checkout main && git pull --ff-only origin main`, re-create `git tag -a v<VERSION> -m "v<VERSION> - <Short Title>"` on merged `main`, and run `git push origin v<VERSION>` (then delete the local branch if still present via `git branch -d feature/release-v<VERSION>-changelog`).
    - If `git push` fails due to missing SSH agent or credentials in the agent shell, **stop cleanly**, print `git push origin main && git push origin v<VERSION>` for the user's terminal, and resume Step 7 once the user confirms the push succeeded.
    - Verify the tag is on `origin` (`git ls-remote origin "refs/tags/v<VERSION>"`) before creating the GitHub Release.
 7. **Create GitHub Release (Safe Heredoc)**:
