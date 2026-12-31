@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
+from .fixtures import REPO_ROOT, SCRIPT_PATH, BrainSweepTestCase, write_jsonl
 
 
 class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):

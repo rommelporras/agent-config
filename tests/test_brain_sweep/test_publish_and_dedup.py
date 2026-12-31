@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT
+from .fixtures import REPO_ROOT, BrainSweepTestCase
 
 
 class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
@@ -18,8 +18,8 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
 
     def test_publish_local_mode_writes_0600_digest_and_zero_gh_calls(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -71,8 +71,8 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
 
     def test_publish_private_repo_allowed_public_repo_fails_closed(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         def run_case(is_private: bool, allow_public: bool, confirm_empty: bool) -> tuple[int, list[dict[str, Any]], Path]:
             tmp_obj = tempfile.TemporaryDirectory()
@@ -137,8 +137,8 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
 
     def test_gh_stdin_body_file_preserves_shell_metacharacters(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -184,8 +184,8 @@ class TestBrainSweepPublishAndDedup(BrainSweepTestCase):
 
     def test_missing_label_fails_cleanly_without_creating_label(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -23,16 +23,13 @@ Repo-local release workflow for `tethys`. Invoking `/ship` explicitly authorizes
      shellcheck -S warning "${shell_scripts[@]}" &&
      uvx ruff check . &&
      uvx mypy \
-       .agents/skills/learn-brain-sweep/scripts/brain_sweep \
-       .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py \
+       scripts \
+       tests \
+       antigravity/tests \
        antigravity/hooks/scripts/repo_map.py \
-       antigravity/skills/retro/scripts/usage_analyzer \
-       antigravity/skills/retro/scripts/analyze_usage.py \
-       antigravity/tests/hygiene_helpers.py \
-       antigravity/tests/schemas.py \
-       tests/test_file_size_ratchet.py \
-       tests/test_brain_sweep &&
-     python3 -m unittest discover -s tests -v &&
+       antigravity/skills/retro/scripts \
+       .agents/skills/learn-brain-sweep/scripts &&
+     python3 scripts/run_root_tests.py --workers 4 --slow-top 10 &&
      (cd antigravity && ./setup.sh --validate && ./tests/run_tests.sh)
    ```
    Halt immediately on any failure.

@@ -14,21 +14,53 @@ from typing import Any
 from .constants import HOME_INTERNAL_DIR_RE, INTERNAL_PATH_PREFIXES, UUID_RE
 from .proposal_schema import (
     ALLOWED_ENFORCEMENT_LEVELS as ALLOWED_ENFORCEMENT_LEVELS,
+)
+from .proposal_schema import (
     ALLOWED_NEW_TARGET_RES as ALLOWED_NEW_TARGET_RES,
+)
+from .proposal_schema import (
     ALLOWED_SIGNAL_CLASSES as ALLOWED_SIGNAL_CLASSES,
+)
+from .proposal_schema import (
     ALLOWED_SURFACES as ALLOWED_SURFACES,
+)
+from .proposal_schema import (
     ALLOWED_VERIFICATION_PREFIXES as ALLOWED_VERIFICATION_PREFIXES,
+)
+from .proposal_schema import (
     CODE_FENCE_BLOCK_RE as CODE_FENCE_BLOCK_RE,
+)
+from .proposal_schema import (
     GRANULAR_TS_RE as GRANULAR_TS_RE,
+)
+from .proposal_schema import (
     ISSUE_REPO_RE as ISSUE_REPO_RE,
+)
+from .proposal_schema import (
     ISSUE_URL_NUM_RE as ISSUE_URL_NUM_RE,
+)
+from .proposal_schema import (
     LONG_QUOTE_RE as LONG_QUOTE_RE,
+)
+from .proposal_schema import (
     PROPOSAL_KEYS as PROPOSAL_KEYS,
+)
+from .proposal_schema import (
     SHELL_META_RE as SHELL_META_RE,
+)
+from .proposal_schema import (
     TOP_LEVEL_PROPOSAL_KEYS as TOP_LEVEL_PROPOSAL_KEYS,
+)
+from .proposal_schema import (
     TOPIC_SLUG_RE as TOPIC_SLUG_RE,
+)
+from .proposal_schema import (
     URL_RE as URL_RE,
+)
+from .proposal_schema import (
     _validate_text_field as _validate_text_field,
+)
+from .proposal_schema import (
     validate_proposals_schema as validate_proposals_schema,
 )
 from .state import _load_json_nofollow

@@ -9,9 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
-
-from .fixtures import BrainSweepTestCase, REPO_ROOT, write_jsonl
 from unittest import mock
+
+from .fixtures import REPO_ROOT, BrainSweepTestCase, write_jsonl
 
 
 class TestBrainSweepScanWorkflowAndCaps(BrainSweepTestCase):
@@ -51,8 +51,8 @@ class TestBrainSweepScanWorkflowAndCaps(BrainSweepTestCase):
 
             try:
                 import argparse
-                import io
                 import contextlib
+                import io
 
                 buf = io.StringIO()
                 ns = argparse.Namespace(
@@ -78,8 +78,8 @@ class TestBrainSweepScanWorkflowAndCaps(BrainSweepTestCase):
 
     def test_scan_fast_exit_clean_vs_sandbox_suspected(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -137,8 +137,8 @@ class TestBrainSweepScanWorkflowAndCaps(BrainSweepTestCase):
 
     def test_scan_caps_flagged_sessions_and_single_session_proposals(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

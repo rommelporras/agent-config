@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT
+from .fixtures import REPO_ROOT, BrainSweepTestCase
 
 
 class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
@@ -18,8 +18,8 @@ class TestBrainSweepOutboxAndQuarantine(BrainSweepTestCase):
 
     def test_partial_http_500_retains_outbox_and_does_not_advance_cursor(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

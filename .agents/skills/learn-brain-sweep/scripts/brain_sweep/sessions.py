@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from .constants import (
+    _RETRO,
     ADDITIONAL_METADATA_BLOCK_RE,
     SELF_AUDIT_CMD_RE,
     SELF_AUDIT_MARKERS,
     SENTINEL_MARKER,
     SYSTEM_MESSAGE_BLOCK_RE,
     UUID_RE,
-    _RETRO,
 )
 
 

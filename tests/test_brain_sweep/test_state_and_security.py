@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT
+from .fixtures import REPO_ROOT, BrainSweepTestCase
 
 
 class TestBrainSweepStateAndSecurity(BrainSweepTestCase):
@@ -80,8 +80,8 @@ class TestBrainSweepStateAndSecurity(BrainSweepTestCase):
 
     def test_concurrent_flock_exits_75(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

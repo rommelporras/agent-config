@@ -2,11 +2,13 @@
 
 import shutil
 import subprocess
-from test_codex_setup import InstallerFixture, REPO_ROOT
+from typing import ClassVar
+
+from test_codex_setup import REPO_ROOT, InstallerFixture
 
 
 class SetupInputTests(InstallerFixture):
-    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+    CODEX_ENV: ClassVar[dict[str, str]] = {"ACTIVE_HARNESSES": "antigravity,codex"}
 
     def test_absent_generated_configs_preserve_existing_destinations(self):
         config_dir = self.home / ".gemini/config"

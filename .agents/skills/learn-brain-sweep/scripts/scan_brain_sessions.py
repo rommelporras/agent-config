@@ -10,7 +10,7 @@ _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
-from brain_sweep import *  # noqa: E402,F401,F403
+from brain_sweep import *  # noqa: E402,F403
 from brain_sweep import __all__ as _BRAIN_SWEEP_ALL  # noqa: E402
 from brain_sweep.cli import main  # noqa: E402
 

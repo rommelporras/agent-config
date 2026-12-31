@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, write_jsonl
+from .fixtures import REPO_ROOT, BrainSweepTestCase, write_jsonl
 
 
 class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):

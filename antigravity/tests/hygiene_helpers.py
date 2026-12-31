@@ -11,7 +11,6 @@ from typing import Any
 
 import jsonschema
 import yaml
-
 from schemas import (
     ALLOWED_OVERRIDE_KEYS,
     DEFAULT_MAX_COMBINED_RULE_TOKENS,

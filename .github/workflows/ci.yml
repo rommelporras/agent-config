@@ -5,34 +5,47 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
+  lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
-      - name: Install shellcheck, jq, and Python test dependencies
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: lint
+
+      - name: Install Ruff and Mypy
+        run: uv pip install --system ruff==0.17.8 mypy==2.5.0
+
+      - name: Ensure shellcheck is available
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck jq
-          python3 -m pip install --no-cache-dir pyyaml jsonschema ruff mypy
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends shellcheck
+          fi
+          shellcheck --version
 
       - name: Shell syntax and ShellCheck
         run: |
@@ -41,27 +54,123 @@ jobs:
           bash -n "${shell_scripts[@]}"
           shellcheck -S warning "${shell_scripts[@]}"
 
+      - name: Install and run actionlint
+        env:
+          ACTIONLINT_VERSION: "1.7.12"
+          ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+        run: |
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "${tmp_dir}"' EXIT
+          archive="${tmp_dir}/actionlint.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "${archive}"
+          echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "${archive}" -C "${tmp_dir}" actionlint
+          "${tmp_dir}/actionlint" .github/workflows/*.yml
+
       - name: Python lint (Ruff)
         run: ruff check .
 
       - name: Python type check (Mypy)
         run: |
           mypy \
-            .agents/skills/learn-brain-sweep/scripts/brain_sweep \
-            .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py \
+            scripts \
+            tests \
+            antigravity/tests \
             antigravity/hooks/scripts/repo_map.py \
-            antigravity/skills/retro/scripts/usage_analyzer \
-            antigravity/skills/retro/scripts/analyze_usage.py \
-            antigravity/tests/hygiene_helpers.py \
-            antigravity/tests/schemas.py \
-            tests/test_file_size_ratchet.py \
-            tests/test_brain_sweep
+            antigravity/skills/retro/scripts \
+            .agents/skills/learn-brain-sweep/scripts
+
+  antigravity-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: antigravity-tests
+
+      - name: Install Python test dependencies
+        run: uv pip install --system pyyaml==6.0.5 jsonschema==4.26.0
+
+      - name: Ensure jq is available
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends jq
+          fi
+          jq --version
 
       - name: Validate Antigravity configs
         run: (cd antigravity && ./setup.sh --validate)
 
-      - name: Run root unit tests
-        run: python3 -m unittest discover -s tests -v
-
       - name: Run Antigravity behavioral tests
         run: ./antigravity/tests/run_tests.sh
+
+  root-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-suffix: root-tests
+
+      - name: Install Python test dependencies
+        run: uv pip install --system pyyaml==6.0.5
+
+      - name: Ensure jq is available
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends jq
+          fi
+          jq --version
+
+      - name: Run root unit tests in parallel
+        run: python3 scripts/run_root_tests.py --workers 4 --slow-top 10
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    needs: [lint, antigravity-tests, root-tests]
+    if: always()
+    steps:
+      - name: Require all CI jobs to succeed
+        env:
+          LINT_RESULT: ${{ needs.lint.result }}
+          ANTIGRAVITY_RESULT: ${{ needs.antigravity-tests.result }}
+          ROOT_TESTS_RESULT: ${{ needs.root-tests.result }}
+        run: |
+          echo "lint: ${LINT_RESULT}"
+          echo "antigravity-tests: ${ANTIGRAVITY_RESULT}"
+          echo "root-tests: ${ROOT_TESTS_RESULT}"
+          test "${LINT_RESULT}" = "success"
+          test "${ANTIGRAVITY_RESULT}" = "success"
+          test "${ROOT_TESTS_RESULT}" = "success"

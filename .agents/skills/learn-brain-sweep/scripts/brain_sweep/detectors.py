@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .constants import (
+    _RETRO,
     ABNORMAL_STATUSES,
     ADDITIONAL_METADATA_BLOCK_RE,
     CONFIG_CMD_RE,
@@ -26,7 +27,6 @@ from .constants import (
     TASK_PROMPT_START_RE,
     USER_REQUEST_TAG_RE,
     WRITE_TOOL_NAMES,
-    _RETRO,
 )
 from .sessions import _iter_record_tool_calls
 
