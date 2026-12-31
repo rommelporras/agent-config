@@ -10,6 +10,7 @@ import subprocess
 from typing import Any
 
 from .constants import SKILL_NAME
+from .proposal_schema import ISSUE_URL_NUM_RE
 from .state import _parse_iso_utc
 
 FINGERPRINT_COMMENT_RE = re.compile(r"<!--\s*learn-brain-sweep:fp=(v1:[0-9a-f]{16})\s*-->")
@@ -234,7 +235,5 @@ def decide_issue_action(
 
 def _parse_created_issue_number(stdout: str) -> int | None:
     """Extract the numeric issue ID from `gh issue create` URL stdout."""
-    from .sanitizer import ISSUE_URL_NUM_RE
-
     match = ISSUE_URL_NUM_RE.search(stdout.strip())
     return int(match.group(1)) if match else None

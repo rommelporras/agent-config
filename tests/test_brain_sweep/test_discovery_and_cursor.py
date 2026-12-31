@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from .fixtures import BrainSweepTestCase, REPO_ROOT, SCRIPT_PATH, write_jsonl
 
@@ -161,7 +162,7 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
             (s1 / "learning_proposal.md").parent.mkdir(parents=True)
             (s1 / "learning_proposal.md").write_text("# Proposal\n", encoding="utf-8")
             tx1 = s1 / ".system_generated" / "logs" / "transcript.jsonl"
-            rec_init = [
+            rec_init: list[dict[str, Any]] = [
                 {"type": "USER_INPUT", "created_at": "2026-12-28T10:00:00Z", "content": "apply it"},
                 {
                     "type": "PLANNER_RESPONSE",
@@ -241,7 +242,7 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
             state_dir = root / "state"
             old_ts = (self.now_utc - datetime.timedelta(hours=2)).timestamp()
             s1_tx = brain / "11111111-0000-0000-0000-000000000001" / ".system_generated" / "logs" / "transcript.jsonl"
-            s1_recs = [
+            s1_recs: list[dict[str, Any]] = [
                 {"type": "USER_INPUT", "created_at": "2026-12-30T09:00:00Z", "content": "always run full tests"},
                 {"type": "PLANNER_RESPONSE", "created_at": "2026-12-30T09:01:00Z", "tool_calls": []},
                 {"type": "USER_INPUT", "created_at": "2026-12-30T09:02:00Z", "content": "always run full tests in all repos"},
@@ -272,7 +273,7 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
             self.assertTrue(buf2.getvalue().startswith("Clean sweep"))
 
             # Adding S2 with same passive signal class hits >=2 recurrence via swept S1 and flags ONLY S2.
-            err_recs = [
+            err_recs: list[dict[str, Any]] = [
                 {"type": "USER_INPUT", "created_at": "2026-12-30T09:00:00Z", "content": "fix build"},
                 {"type": "RUN_COMMAND", "status": "ERROR", "created_at": "2026-12-30T09:01:00Z", "content": "fail 1"},
                 {"type": "RUN_COMMAND", "status": "ERROR", "created_at": "2026-12-30T09:02:00Z", "content": "fail 2"},

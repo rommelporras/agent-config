@@ -1,17 +1,16 @@
-"""GitHub Issue preflight, repo-scoped outbox queueing, and deduplicated publishing."""
+"""GitHub Issue preflight and deduplicated publishing (re-exporting outbox helpers)."""
 
 from __future__ import annotations
 
 import argparse
 import datetime
 import json
-import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from collections.abc import Callable
 
 from .github_dedup import (
     GH_TIMEOUT_S,
@@ -22,53 +21,14 @@ from .github_dedup import (
     match_existing_issue,
     render_issue_body,
 )
-from .sanitizer import ALLOWED_SURFACES, ISSUE_REPO_RE, sanitize_proposal
-from .state import (
-    _fingerprint_state_key,
-    _format_iso_utc,
-    _load_json_nofollow,
-    _outbox_filename,
-    _quarantine_sessions,
-    open_state_dir,
-    save_json_atomic,
-    save_state_atomic,
+from .outbox import (
+    REQUIRED_RETRY_FIELDS as REQUIRED_RETRY_FIELDS,
+    _collect_started_isos as _collect_started_isos,
+    _is_valid_retry_proposal as _is_valid_retry_proposal,
+    _queue_and_collect_outbox_items as _queue_and_collect_outbox_items,
 )
-
-REQUIRED_RETRY_FIELDS = (
-    "target_path",
-    "target_anchor",
-    "topic_slug",
-    "signal_class",
-    "enforcement_level",
-    "pattern_summary",
-    "root_cause",
-    "proposed_change",
-    "verification_cmd",
-)
-
-
-def _collect_started_isos(
-    session_keys: list[str],
-    pending_cursors: dict[str, dict[str, Any]],
-    state: dict[str, Any],
-    extra: Any = None,
-) -> list[str]:
-    """Collect deduplicated session start timestamps for post-fix regression checks."""
-    started_isos: list[str] = []
-    seen_isos: set[str] = set()
-    for session_key in session_keys:
-        for source in (pending_cursors, state.get("sessions", {})):
-            cursor = source.get(session_key) if isinstance(source, dict) else None
-            raw_iso = cursor.get("started_at_iso") if isinstance(cursor, dict) else None
-            if isinstance(raw_iso, str) and raw_iso and raw_iso not in seen_isos:
-                seen_isos.add(raw_iso)
-                started_isos.append(raw_iso)
-    if isinstance(extra, list):
-        for raw_iso in extra:
-            if isinstance(raw_iso, str) and raw_iso and raw_iso not in seen_isos:
-                seen_isos.add(raw_iso)
-                started_isos.append(raw_iso)
-    return started_isos
+from .proposal_schema import ISSUE_REPO_RE
+from .state import _fingerprint_state_key, _format_iso_utc, save_json_atomic, save_state_atomic
 
 
 def _preflight_github_target(
@@ -166,155 +126,59 @@ def _preflight_github_target(
     return None, gh_bin, issue_repo, owner_login, owner_issues
 
 
-def _is_valid_retry_proposal(proposal: Any) -> bool:
-    """Validate minimal structural invariants for retried pending_publish outbox records."""
-    if not isinstance(proposal, dict) or proposal.get("blind_verifier") != "PASS":
-        return False
-    if not all(isinstance((field_value := proposal.get(key)), str) and field_value.strip() for key in REQUIRED_RETRY_FIELDS):
-        return False
-    distinct_roots = proposal.get("distinct_root_sessions")
-    if isinstance(distinct_roots, bool) or not isinstance(distinct_roots, int) or distinct_roots < 1:
-        return False
-    surfaces = proposal.get("surfaces_seen")
-    return (
-        isinstance(surfaces, list)
-        and bool(surfaces)
-        and all(isinstance(item, str) for item in surfaces)
-        and set(surfaces).issubset(ALLOWED_SURFACES)
-    )
-
-
-def _queue_and_collect_outbox_items(  # noqa: C901
-    outbox_dir: Path,
-    issue_repo: str,
-    sweep_id: str,
-    now_utc: datetime.datetime,
-    contributing_sessions: list[str],
-    accepted: list[tuple[str, dict[str, Any], str]],
-    pending_cursors: dict[str, dict[str, Any]],
+def _record_published_issue_state(
+    action: str,
+    gh_stdout: str,
+    previous_issue_number: int | None,
+    existing_issue: dict[str, Any] | None,
+    previous_fp_state: Any,
+    owner_login: str,
+    owner_issues: list[dict[str, Any]],
+    proposal: dict[str, Any],
+    body: str,
+    repo_fingerprint_key: str,
     state: dict[str, Any],
-    blocklist: set[str],
-    tracked_files: set[str],
-    runtime_terms: set[str],
-    rejected_categories: list[str],
-    rejected_fingerprints: set[str],
-    quarantined_this_run: set[str],
-) -> tuple[list[tuple[Path, dict[str, Any]]], bool]:
-    """Persist new items to outbox before calling gh, then collect re-sanitized repo-scoped retries."""
-    open_state_dir(outbox_dir)
-    pending_items: list[tuple[Path, dict[str, Any]]] = []
-    seen_fingerprints: set[str] = set()
-    had_outbox_error = False
-    reported_error_paths: set[Path] = set()
-    issue_repo_lower = issue_repo.lower()
-    repo_scope = f"repo:{issue_repo_lower}"
-
-    def _report_outbox_error(path: Path) -> None:
-        nonlocal had_outbox_error
-        if path not in reported_error_paths:
-            sys.stdout.write("held back: outbox_state_error\n")
-            reported_error_paths.add(path)
-        had_outbox_error = True
-
-    for fingerprint, proposal, body in accepted:
-        if fingerprint in seen_fingerprints:
-            continue
-        seen_fingerprints.add(fingerprint)
-        outbox_path = outbox_dir / _outbox_filename(fingerprint, repo_scope)
-        prior_started_isos: Any = None
-        try:
-            exists, previous_record = _load_json_nofollow(outbox_path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            _report_outbox_error(outbox_path)
-            continue
-        if exists and not isinstance(previous_record, dict):
-            _report_outbox_error(outbox_path)
-            continue
-        if exists:
-            # Skip only retries of the same sweep_id; new sweeps must still evaluate recurrence.
-            if (
-                previous_record.get("status") == "published"
-                and previous_record.get("sweep_id") == sweep_id
-                and str(previous_record.get("issue_repo") or "").lower() == issue_repo_lower
-            ):
-                continue
-            if (
-                previous_record.get("status") == "pending_publish"
-                and str(previous_record.get("issue_repo") or "").lower() == issue_repo_lower
-            ):
-                prior_started_isos = previous_record.get("started_isos")
-        record = {
-            "fingerprint": fingerprint,
-            "sweep_id": sweep_id,
-            "issue_repo": issue_repo,
-            "contributing_sessions": contributing_sessions,
-            "started_isos": _collect_started_isos(
-                contributing_sessions, pending_cursors, state, extra=prior_started_isos
-            ),
-            "proposal": proposal,
-            "body": body,
-            "status": "pending_publish",
-            "updated_at_iso": _format_iso_utc(now_utc),
-        }
-        save_json_atomic(outbox_path, record)
-        pending_items.append((outbox_path, record))
-
-    try:
-        with os.scandir(outbox_dir) as scanner:
-            retry_paths = sorted(
-                (Path(entry.path) for entry in scanner if entry.name.endswith(".json")),
-                key=lambda item: item.name,
+    now_utc: datetime.datetime,
+) -> bool:
+    """Update in-memory owner_issues and persisted fingerprint state after successful create/comment."""
+    now_iso = _format_iso_utc(now_utc)
+    last_session_count = int(proposal.get("distinct_root_sessions", 0))
+    previous_comments = max(
+        int((existing_issue or {}).get("comments", 0) or 0),
+        int(previous_fp_state.get("comment_count", 0) or 0) if isinstance(previous_fp_state, dict) else 0,
+    )
+    if action == "create":
+        issue_number = _parse_created_issue_number(gh_stdout)
+        new_comments = 0
+        if issue_number is not None:
+            owner_issues.append(
+                {
+                    "number": issue_number,
+                    "state": "open",
+                    "comments": 0,
+                    "user": {"login": owner_login},
+                    "body": body,
+                    "last_session_count": last_session_count,
+                    "last_comment_at_iso": now_iso,
+                }
             )
-    except OSError:
-        sys.stdout.write("held back: outbox_state_error\n")
-        return pending_items, True
-
-    for outbox_path in retry_paths:
-        try:
-            exists, previous_record = _load_json_nofollow(outbox_path)
-        except (OSError, ValueError, json.JSONDecodeError):
-            _report_outbox_error(outbox_path)
-            continue
-        if exists and not isinstance(previous_record, dict):
-            _report_outbox_error(outbox_path)
-            continue
-        if not (
-            exists
-            and previous_record.get("status") == "pending_publish"
-            and isinstance(previous_record.get("fingerprint"), str)
-            and str(previous_record.get("issue_repo") or "").lower() == issue_repo_lower
-            and previous_record.get("fingerprint") not in seen_fingerprints
-        ):
-            continue
-        retry_proposal = previous_record.get("proposal")
-        if _is_valid_retry_proposal(retry_proposal):
-            is_clean, retry_category = sanitize_proposal(retry_proposal, blocklist, tracked_files, runtime_terms)
-        else:
-            is_clean, retry_category = False, "schema_validation"
-        if not is_clean:
-            category = retry_category or "sanitizer_error"
-            previous_fingerprint = str(previous_record.get("fingerprint"))
-            rejected_categories.append(category)
-            previous_sessions = previous_record.get("contributing_sessions")
-            if isinstance(previous_sessions, list):
-                valid_keys = [
-                    key
-                    for key in previous_sessions
-                    if isinstance(key, str) and ":" in key and key not in quarantined_this_run
-                ]
-                if valid_keys:
-                    _quarantine_sessions(state, valid_keys, now_utc)
-                    quarantined_this_run.update(valid_keys)
-            previous_record["status"] = "rejected_retry"
-            previous_record["updated_at_iso"] = _format_iso_utc(now_utc)
-            save_json_atomic(outbox_path, previous_record)
-            if previous_fingerprint not in rejected_fingerprints:
-                sys.stdout.write(f"held back: {category}\n")
-            continue
-        pending_items.append((outbox_path, previous_record))
-        seen_fingerprints.add(str(previous_record.get("fingerprint")))
-
-    return pending_items, had_outbox_error
+    else:
+        issue_number = previous_issue_number
+        new_comments = previous_comments + 1
+        if existing_issue is not None:
+            existing_issue["comments"] = new_comments
+            existing_issue["last_comment_at_iso"] = now_iso
+            existing_issue["last_session_count"] = last_session_count
+    state["fingerprints"][repo_fingerprint_key] = {
+        "issue_number": issue_number,
+        "state": "open",
+        "state_reason": None,
+        "closed_at_iso": None,
+        "comment_count": new_comments,
+        "last_comment_at_iso": now_iso,
+        "last_session_count": last_session_count,
+    }
+    return action == "create"
 
 
 def _execute_github_publish(
@@ -427,42 +291,21 @@ def _execute_github_publish(
         record["updated_at_iso"] = _format_iso_utc(now_utc)
         save_json_atomic(outbox_path, record)
 
-        previous_comments = max(
-            int((existing_issue or {}).get("comments", 0) or 0),
-            int((previous_fp_state or {}).get("comment_count", 0) or 0) if isinstance(previous_fp_state, dict) else 0,
-        )
-        if action == "create":
-            issue_number = _parse_created_issue_number(gh_result.stdout)
+        if _record_published_issue_state(
+            action,
+            gh_result.stdout,
+            previous_issue_number,
+            existing_issue,
+            previous_fp_state,
+            owner_login,
+            owner_issues,
+            proposal,
+            body,
+            repo_fingerprint_key,
+            state,
+            now_utc,
+        ):
             created_this_sweep += 1
             open_audit_count += 1
-            new_comments = 0
-            if issue_number is not None:
-                owner_issues.append(
-                    {
-                        "number": issue_number,
-                        "state": "open",
-                        "comments": 0,
-                        "user": {"login": owner_login},
-                        "body": body,
-                        "last_session_count": int(proposal.get("distinct_root_sessions", 0)),
-                        "last_comment_at_iso": _format_iso_utc(now_utc),
-                    }
-                )
-        else:
-            issue_number = previous_issue_number
-            new_comments = previous_comments + 1
-            if existing_issue is not None:
-                existing_issue["comments"] = new_comments
-                existing_issue["last_comment_at_iso"] = _format_iso_utc(now_utc)
-                existing_issue["last_session_count"] = int(proposal.get("distinct_root_sessions", 0))
-        state["fingerprints"][repo_fingerprint_key] = {
-            "issue_number": issue_number,
-            "state": "open",
-            "state_reason": None,
-            "closed_at_iso": None,
-            "comment_count": new_comments,
-            "last_comment_at_iso": _format_iso_utc(now_utc),
-            "last_session_count": int(proposal.get("distinct_root_sessions", 0)),
-        }
 
     return had_failure, had_deferred

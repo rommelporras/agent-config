@@ -10,14 +10,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MAX_SCRIPT_LINES = 450
 
 # Exact post-ruff line counts for tracked scripts/tests still above MAX_SCRIPT_LINES.
-# Tighten or remove entries as each file is refactored below MAX_SCRIPT_LINES.
-LEGACY_LINE_CEILINGS: dict[str, int] = {
-    "tests/test_brain_sweep/test_outbox_and_quarantine.py": 761,
-    "tests/test_brain_sweep/test_publish_and_dedup.py": 715,
-    "tests/test_brain_sweep/test_detectors_and_scan.py": 580,
-    "tests/test_brain_sweep/test_sanitizer_and_schema.py": 480,
-    ".agents/skills/learn-brain-sweep/scripts/brain_sweep/github_publish.py": 468,
-}
+# Keep empty: all tracked scripts and tests fit within MAX_SCRIPT_LINES.
+LEGACY_LINE_CEILINGS: dict[str, int] = {}
 
 
 def collect_tracked_script_line_counts(repo_root: Path) -> dict[str, int]:
@@ -57,12 +51,12 @@ def check_line_counts(
             )
 
     for rel_path in sorted(ceilings):
-        count = file_line_counts.get(rel_path)
-        if count is None:
+        tracked_count = file_line_counts.get(rel_path)
+        if tracked_count is None:
             violations.append(f"{rel_path}: missing from tracked files; remove stale LEGACY_LINE_CEILINGS entry")
-        elif count <= max_lines:
+        elif tracked_count <= max_lines:
             violations.append(
-                f"{rel_path}: shrunk to {count} lines (<= {max_lines}); remove from LEGACY_LINE_CEILINGS"
+                f"{rel_path}: shrunk to {tracked_count} lines (<= {max_lines}); remove from LEGACY_LINE_CEILINGS"
             )
     return violations
 
