@@ -18,6 +18,7 @@ trigger: always_on
   - `upgrade-provenance-reviewer`: persisted data, schema defaults, identity, upgrades
   - `state-transition-reviewer`: locks, authorization, revisions, limits, async editors
   - `delivery-boundary-reviewer`: CLI, HTTP, browser, filesystem, clipboard, export boundaries
+- In `/swarm` or parallel multi-worker runs, downstream tracker/doc workers must re-verify cited file paths, line numbers, and test counts against disk after sibling edits land instead of copying earlier board posts.
 
 ## 3. Sandbox & Learning Nudge
 - Operate inside `"enableTerminalSandbox": true` (`--sandbox`, `"agentMode": "auto"`) and respect `Deny > Ask > Allow`.
