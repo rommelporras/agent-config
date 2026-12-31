@@ -20,11 +20,30 @@ if [[ -z "$COMMAND" ]]; then
   exit 0
 fi
 
-HOOK_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)"
+if ! SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null)" || [[ -z "$SCRIPT_PATH" ]]; then
+  echo "BLOCKED: failed to resolve bash-write-protect.sh path." >&2
+  exit 2
+fi
+if ! HOOK_DIR="$(cd "$(dirname -- "$SCRIPT_PATH")" 2>/dev/null && pwd -P)" || [[ -z "$HOOK_DIR" ]]; then
+  echo "BLOCKED: failed to resolve bash-write-protect.sh directory." >&2
+  exit 2
+fi
+for _bwp_lib in "${HOOK_DIR}/lib/bash_write_protect_paths.sh" "${HOOK_DIR}/lib/bash_write_protect_segments.sh"; do
+  if [[ ! -f "$_bwp_lib" || ! -r "$_bwp_lib" ]]; then
+    echo "BLOCKED: missing or unreadable helper library: ${_bwp_lib}" >&2
+    exit 2
+  fi
+done
 # shellcheck source=lib/bash_write_protect_paths.sh
-source "${HOOK_DIR}/lib/bash_write_protect_paths.sh"
+if ! source "${HOOK_DIR}/lib/bash_write_protect_paths.sh"; then
+  echo "BLOCKED: failed to load bash_write_protect_paths.sh." >&2
+  exit 2
+fi
 # shellcheck source=lib/bash_write_protect_segments.sh
-source "${HOOK_DIR}/lib/bash_write_protect_segments.sh"
+if ! source "${HOOK_DIR}/lib/bash_write_protect_segments.sh"; then
+  echo "BLOCKED: failed to load bash_write_protect_segments.sh." >&2
+  exit 2
+fi
 
 analyze_command_string() {
   local str="$1"

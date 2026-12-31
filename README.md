@@ -80,8 +80,8 @@ Skills are linked individually (never as a whole-directory symlink) so project-l
 ## Verification
 
 ```bash
-bash -n setup.sh antigravity/setup.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
-shellcheck -S warning setup.sh antigravity/setup.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
+bash -n setup.sh scripts/setup/*.sh antigravity/setup.sh antigravity/scripts/*.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/hooks/lib/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
+shellcheck -S warning setup.sh scripts/setup/*.sh antigravity/setup.sh antigravity/scripts/*.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/hooks/lib/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
 ./setup.sh --check
 uvx ruff check .
 uvx mypy .agents/skills/learn-brain-sweep/scripts/brain_sweep .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py antigravity/hooks/scripts/repo_map.py antigravity/skills/retro/scripts/usage_analyzer antigravity/skills/retro/scripts/analyze_usage.py
