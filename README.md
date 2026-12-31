@@ -84,7 +84,7 @@ bash -n setup.sh scripts/setup/*.sh antigravity/setup.sh antigravity/scripts/*.s
 shellcheck -S warning setup.sh scripts/setup/*.sh antigravity/setup.sh antigravity/scripts/*.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/hooks/lib/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
 ./setup.sh --check
 uvx ruff check .
-uvx mypy .agents/skills/learn-brain-sweep/scripts/brain_sweep .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py antigravity/hooks/scripts/repo_map.py antigravity/skills/retro/scripts/usage_analyzer antigravity/skills/retro/scripts/analyze_usage.py
+uvx mypy .agents/skills/learn-brain-sweep/scripts/brain_sweep .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py antigravity/hooks/scripts/repo_map.py antigravity/skills/retro/scripts/usage_analyzer antigravity/skills/retro/scripts/analyze_usage.py antigravity/tests/hygiene_helpers.py antigravity/tests/schemas.py tests/test_file_size_ratchet.py tests/test_brain_sweep
 python3 -m unittest discover -s tests -v
 ./antigravity/tests/run_tests.sh
 ```

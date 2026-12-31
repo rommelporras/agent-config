@@ -360,6 +360,16 @@ class TestUsageAnalyzer(unittest.TestCase):
             self.assertEqual(ro_res.returncode, 0, ro_res.stderr)
             self.assertEqual(len(json.loads(ro_res.stdout)["sessions"][0]["detectors"]["serial_read_turns"]), 1)
 
+    def test_public_shim_exports_and_retro_loader_contract(self) -> None:
+        import analyze_usage
+        import usage_analyzer
+
+        self.assertEqual(analyze_usage.__all__, list(usage_analyzer.__all__))
+        for symbol_name in usage_analyzer.__all__:
+            self.assertTrue(hasattr(analyze_usage, symbol_name), f"Missing shim export: {symbol_name}")
+        for helper_name in ("unwrap_args", "_coerce_int", "_calc_cache_hit_pct"):
+            self.assertIs(getattr(analyze_usage, helper_name), getattr(usage_analyzer, helper_name))
+
 
 if __name__ == "__main__":
     unittest.main()
