@@ -26,7 +26,7 @@ Analyze how this session (or a recent transcript) ran against your Antigravity C
 - **Positive Patterns**: Note up to 1 effective workflow pattern worth preserving.
 
 ## 3. Guardrails (Strict)
-1. **Propose-Only & No Live Drift**: Never edit rules, skills, agents, hooks, or `settings.json` without explicit user approval. Never edit installed `~/.gemini/config/` or `~/.gemini/antigravity-cli/settings.json` directly — apply approved changes only to tracked files in `agent-config` on a `feature/*` branch, deliver via PR, and sync via `./setup.sh` from the primary checkout after merge.
+1. **Propose-Only & No Live Drift**: Never edit rules, skills, agents, hooks, or `settings.json` without explicit user approval. Never edit installed `~/.gemini/config/` or `~/.gemini/antigravity-cli/settings.json` directly — apply approved changes only to tracked files in `tethys` on a `feature/*` branch, deliver via PR, and sync via `./setup.sh` from the primary checkout after merge.
 2. **Mandatory Named Target**: Every proposal must cite a concrete file and section (drop findings that lack a real target).
 3. **Skip-If-Clean & Cap**: If nothing reusable surfaced, state `"Session clean — no config changes needed."` and stop. Otherwise keep at most **3–5** highest-signal proposals plus up to **1** effective pattern.
 4. **Privacy Scrub**: Never quote raw secrets, tokens, account IDs, ARNs, hostnames, usernames, corporate domains, or private repo paths extracted from transcripts.

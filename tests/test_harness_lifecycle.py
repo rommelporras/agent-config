@@ -328,7 +328,7 @@ class HarnessLifecycleTests(InstallerFixture):
         self.assert_success("--rollback", backup)
 
     def test_historical_backup_without_active_harnesses_forbids_claude(self):
-        legacy_backup = self.home / ".agent-config-backup/setup-legacy-no-ah"
+        legacy_backup = self.home / ".tethys-backup/setup-legacy-no-ah"
         legacy_backup.mkdir(parents=True)
         (legacy_backup / "manifest.tsv").write_text(
             "ACTION\tDEST\tBACKUP_OR_SOURCE\tEXTRA\n"

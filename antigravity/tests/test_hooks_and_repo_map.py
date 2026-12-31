@@ -21,7 +21,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
         base_msg = f"{base_prefix} {harness_suffix}"
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            isolated_env = {**os.environ, "AGENT_CONFIG_HARNESSES_ENV": str(Path(tmpdir) / "missing-harnesses.env")}
+            isolated_env = {**os.environ, "TETHYS_HARNESSES_ENV": str(Path(tmpdir) / "missing-harnesses.env")}
 
             for stdin_val in (
                 json.dumps({"workspacePaths": ["/tmp/ws"], "modelName": "Orchestrator (Neon)"}),
@@ -100,7 +100,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
             pwned_marker = tmp / "pwned-marker"
 
             # 1. Missing file -> AGY-only default
-            missing_env = {**os.environ, "AGENT_CONFIG_HARNESSES_ENV": str(tmp / "absent.env")}
+            missing_env = {**os.environ, "TETHYS_HARNESSES_ENV": str(tmp / "absent.env")}
             res_missing = subprocess.run([script], input=payload, env=missing_env, capture_output=True, text=True)
             self.assertEqual(res_missing.returncode, 0, res_missing.stderr)
             self.assertEqual(
@@ -126,7 +126,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
                 res = subprocess.run(
                     [script],
                     input=payload,
-                    env={**os.environ, "AGENT_CONFIG_HARNESSES_ENV": str(env_file)},
+                    env={**os.environ, "TETHYS_HARNESSES_ENV": str(env_file)},
                     capture_output=True,
                     text=True,
                 )
@@ -155,7 +155,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
                 res = subprocess.run(
                     [script],
                     input=payload,
-                    env={**os.environ, "AGENT_CONFIG_HARNESSES_ENV": str(env_file)},
+                    env={**os.environ, "TETHYS_HARNESSES_ENV": str(env_file)},
                     capture_output=True,
                     text=True,
                 )
@@ -174,7 +174,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
             res_sym = subprocess.run(
                 [script],
                 input=payload,
-                env={**os.environ, "AGENT_CONFIG_HARNESSES_ENV": str(symlink_env)},
+                env={**os.environ, "TETHYS_HARNESSES_ENV": str(symlink_env)},
                 capture_output=True,
                 text=True,
             )
@@ -189,7 +189,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
             res_dir = subprocess.run(
                 [script],
                 input=payload,
-                env={**os.environ, "AGENT_CONFIG_HARNESSES_ENV": str(dir_env)},
+                env={**os.environ, "TETHYS_HARNESSES_ENV": str(dir_env)},
                 capture_output=True,
                 text=True,
             )
@@ -208,7 +208,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
             real_local.mkdir()
             (real_local / "harnesses.env").write_text('ACTIVE_HARNESSES="antigravity,codex"\n', encoding="utf-8")
             (sym_repo / ".local").symlink_to(real_local)
-            unset_env = {k: v for k, v in os.environ.items() if k != "AGENT_CONFIG_HARNESSES_ENV"}
+            unset_env = {k: v for k, v in os.environ.items() if k != "TETHYS_HARNESSES_ENV"}
             res_sym_dir = subprocess.run(
                 [str(sym_script)],
                 input=payload,
@@ -232,7 +232,7 @@ class TestLiveHooksAndRepoMap(unittest.TestCase):
             res_no_jq = subprocess.run(
                 [script],
                 input=payload,
-                env={"PATH": str(no_jq_bin), "AGENT_CONFIG_HARNESSES_ENV": str(target_file)},
+                env={"PATH": str(no_jq_bin), "TETHYS_HARNESSES_ENV": str(target_file)},
                 capture_output=True,
                 text=True,
             )

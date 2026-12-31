@@ -1,14 +1,14 @@
 ---
 name: ship
 description: >-
-  Repo-local release workflow for agent-config. Use only when explicitly invoked
+  Repo-local release workflow for tethys. Use only when explicitly invoked
   via /ship or $ship to verify tests, bump SemVer, update CHANGELOG.md, create
   an annotated git tag, push, and publish a GitHub Release.
 ---
 
 # Ship Release (`/ship` / `$ship`)
 
-Repo-local release workflow for `agent-config`. Invoking `/ship` explicitly authorizes the full pipeline through merge, tag, push, and GitHub Release once verification and CI pass (stopping only on Hard Stops or an ambiguous major bump such as `0.x -> 1.0` or an unrequested `BREAKING CHANGE` major).
+Repo-local release workflow for `tethys`. Invoking `/ship` explicitly authorizes the full pipeline through merge, tag, push, and GitHub Release once verification and CI pass (stopping only on Hard Stops or an ambiguous major bump such as `0.x -> 1.0` or an unrequested `BREAKING CHANGE` major).
 
 ## Workflow
 

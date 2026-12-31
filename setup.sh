@@ -13,7 +13,7 @@ usage() {
 Usage: ./setup.sh [OPTIONS]
 
 Idempotently link Antigravity, Codex, and opt-in Claude Code configurations
-from agent-config with preflight validation, backup manifest, and rollback.
+from tethys with preflight validation, backup manifest, and rollback.
 Codex owns project trust and config.toml. Choose project trust in Codex.
 Honors CODEX_HOME (default: ~/.codex) for Codex-owned files; skills stay in ~/.agents/skills.
 
@@ -100,7 +100,7 @@ CLAUDE_ROOT="${HOME}/.claude"
 CLAUDE_SKILLS_PARENT="${CLAUDE_ROOT}/skills"
 CLAUDE_RULES_PARENT="${CLAUDE_ROOT}/rules"
 HARNESSES_ENV_FILE="${REPO_ROOT}/.local/harnesses.env"
-BACKUP_ROOT="${HOME}/.agent-config-backup"
+BACKUP_ROOT="${HOME}/.tethys-backup"
 LOCK_HELD=false
 STAGED_TEMP=""
 

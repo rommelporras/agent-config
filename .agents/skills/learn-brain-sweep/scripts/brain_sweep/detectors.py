@@ -66,15 +66,15 @@ def strip_for_pushback_check(raw_text: str) -> str:
     return "\n".join(kept_lines).strip()
 
 
-def _is_agent_config_path(raw_path: str, repo_root: Path) -> bool:
-    """Return True if a write target belongs to agent-config (absolute or repo-relative)."""
+def _is_tethys_repo_path(raw_path: str, repo_root: Path) -> bool:
+    """Return True if a write target belongs to tethys (absolute or repo-relative)."""
     normalized = raw_path.replace("\\", "/").strip()
     if not normalized:
         return False
     repo_normalized = str(repo_root.resolve()).replace("\\", "/").rstrip("/")
     if repo_normalized and (normalized == repo_normalized or normalized.startswith(repo_normalized + "/")):
         return True
-    if "/agent-config/" in normalized or normalized.startswith("agent-config/"):
+    if "/tethys/" in normalized or normalized.startswith("tethys/"):
         return True
     if not normalized.startswith("/") and not re.match(r"^[A-Za-z]:/", normalized):
         return any(normalized.startswith(prefix) for prefix in REPO_RELATIVE_PREFIXES)
@@ -117,7 +117,7 @@ def _inspect_post_proposal_records(
         for tool_name, args in _iter_record_tool_calls(record):
             if tool_name in WRITE_TOOL_NAMES:
                 target = str(args.get("Path") or "")
-                if _is_agent_config_path(target, repo_root):
+                if _is_tethys_repo_path(target, repo_root):
                     has_repo_apply = True
                 elif _is_gemini_config_path(target):
                     has_live_drift = True

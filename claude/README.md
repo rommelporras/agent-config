@@ -1,6 +1,6 @@
 # Claude Code Configuration
 
-Global [Claude Code](https://claude.ai/code) configuration managed inside `agent-config` as an **opt-in** harness.
+Global [Claude Code](https://claude.ai/code) configuration managed inside `tethys` as an **opt-in** harness.
 
 - **Shared standards** — inherits universal engineering, security, credential, and branching/PR rules from [`../shared/AGENTS.md`](../shared/AGENTS.md) via `~/.claude/rules/shared-standards.md`
 - **Security** — native Claude Code `sandbox` enabled, expanded `permissions.deny` for sensitive paths, and fail-closed `PreToolUse` hooks for credential paths, hardcoded secrets, and destructive Bash commands
@@ -29,7 +29,7 @@ Global [Claude Code](https://claude.ai/code) configuration managed inside `agent
 When `claude` is active, [`../setup.sh`](../setup.sh) installs managed symlinks inside `~/.claude/` without touching runtime state (`projects/`, `history.jsonl`, `.credentials.json`, `settings.local.json`) and links rules and skills per item so project-local overrides continue to work cleanly:
 
 ```
-<agent-config>/
+<tethys>/
 ├── shared/
 │   ├── AGENTS.md                  ──▶ ~/.claude/rules/shared-standards.md
 │   └── skills/<skill>/            ──▶ ~/.claude/skills/<skill>/

@@ -19,7 +19,7 @@ publish_rollback_progress() {
 # writing the payload so recovery can distinguish a replacement directory.
 begin_staging() {
   local destination="$1" parent="${1%/*}" parent_id stage_dir stage_id
-  stage_dir="${parent}/.agent-config-stage-${BACKUP_DIR##*/}"
+  stage_dir="${parent}/.tethys-stage-${BACKUP_DIR##*/}"
   if [ -e "${stage_dir}" ] || [ -L "${stage_dir}" ]; then
     echo "[ERROR] Staging path already exists: ${stage_dir}" >&2
     return 1
@@ -44,7 +44,7 @@ clean_staging() (
   fi
   local canon_bdir_parent
   canon_bdir_parent="$(readlink -m -- "${bdir%/*}" 2>/dev/null || true)"
-  if [ "${canon_bdir_parent}" != "${USER_HOME_PATH}/.agent-config-backup" ] || [ ! -f "${bdir}/stage" ] || [ -L "${bdir}/stage" ]; then
+  if [ "${canon_bdir_parent}" != "${USER_HOME_PATH}/.tethys-backup" ] || [ ! -f "${bdir}/stage" ] || [ -L "${bdir}/stage" ]; then
     echo "[ERROR] Invalid staging record: ${bdir}/stage" >&2
     return 1
   fi
@@ -63,7 +63,7 @@ clean_staging() (
   check_not_forbidden "${destination%/*}" "staging parent"
   cd -P -- "${destination%/*}" || return 1
   [ "$(stat -c '%d:%i' .)" = "${parent_id}" ] || return 1
-  stage_dir=".agent-config-stage-${bdir##*/}"
+  stage_dir=".tethys-stage-${bdir##*/}"
   if [ -e "${stage_dir}" ] || [ -L "${stage_dir}" ]; then
     [ -d "${stage_dir}" ] && [ ! -L "${stage_dir}" ] || return 1
     if [ "${stage_id}" != pending ]; then
@@ -81,7 +81,7 @@ clean_staging() (
 run_rollback() {
   local bdir backup_root requested_dir
   requested_dir="$(realpath -ms -- "$1")" || return 1
-  backup_root="${USER_HOME_PATH}/.agent-config-backup"
+  backup_root="${USER_HOME_PATH}/.tethys-backup"
   bdir="$(readlink -e -- "${requested_dir}")" || return 1
   if [[ "${bdir%/*}" != "${backup_root}" || "${bdir##*/}" != setup-* || -L "${requested_dir}" ]]; then
     echo "[ERROR] Refusing rollback outside the managed backup directory: $1" >&2

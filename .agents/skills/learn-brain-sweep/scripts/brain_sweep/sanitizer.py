@@ -36,7 +36,7 @@ from .state import _load_json_nofollow
 GENERIC_WORKSPACE_DIRS = frozenset(
     {
         "home", "users", "work", "src", "repos", "repo", "code", "projects", "project",
-        "personal", "agent-config", "antigravity", "shared", "claude", "codex", "tests",
+        "personal", "tethys", "antigravity", "shared", "claude", "codex", "tests",
         "docs", "scripts", "skills", "config", "local", "main", "agents", "assets", "brain",
         "commit", "hooks", "references", "reports", "settings", "specs", "tasks", "tools",
         "sentinel", "logs", "cache", "state", "tmp", "temp", "build", "dist", "node_modules",
@@ -206,7 +206,7 @@ def build_auto_blocklist(scanned_workspaces: set[str], home: Path, repo_root: Pa
     terms.update(_collect_env_local_workspaces(repo_root, repo_name))
     terms.update(_collect_mcp_workspaces(repo_root, repo_name))
 
-    # Never let auto-extracted slugs shadow public agent-config path segments (explicit user blocklist still wins).
+    # Never let auto-extracted slugs shadow public tethys path segments (explicit user blocklist still wins).
     repo_segments = {
         part.lower().split(".")[0]
         for tracked_rel in (_load_tracked_files(repo_root) if repo_root.is_dir() else ())

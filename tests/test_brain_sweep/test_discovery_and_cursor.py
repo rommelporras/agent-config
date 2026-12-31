@@ -152,7 +152,7 @@ class TestBrainSweepDiscoveryAndCursor(BrainSweepTestCase):
             root = Path(tmp)
             home = root / "home"
             brain = home / ".gemini" / "antigravity" / "brain"
-            fake_repo = root / "agent-config"
+            fake_repo = root / "tethys"
             fake_repo.mkdir()
             state_dir = root / "state"
             old_ts = (self.now_utc - datetime.timedelta(hours=2)).timestamp()
