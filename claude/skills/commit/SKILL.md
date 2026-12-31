@@ -28,7 +28,7 @@ If there are no changes at all (nothing staged, nothing modified), stop here and
 Read the current branch from the `git status` output above.
 
 If the branch is `main` or `master`:
-1. Check the project `CLAUDE.md` / `AGENTS.md` for branching rules (`shared/AGENTS.md` requires explicit approval before committing directly to `main` or `master`, and `feature/*` branches + PRs by default).
+1. Check the project `CLAUDE.md` / `AGENTS.md` for branching rules (`shared/AGENTS.md` requires explicit approval before committing directly to `main` or `master`, and `feature/*` branches + PRs on `github.com` remotes).
 2. **Stop and ask the user to confirm** before doing anything else — do not stage, do not commit.
 
 Say: "You are on `<branch>`. This branch is protected — [summarize the branching rule from `CLAUDE.md`/`AGENTS.md`, or 'direct commits to main/master require explicit approval']. Do you want to commit directly to `<branch>`?"

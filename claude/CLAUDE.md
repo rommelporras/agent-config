@@ -4,7 +4,7 @@ Global Claude Code instructions. Project `CLAUDE.md` files layer project-specifi
 context on top of this.
 
 Universal engineering, security, credential protection, branching/PR (`feature/*`
-branches + PRs; direct commits to `main`/`master` require explicit approval), and
++ PRs on `github.com`; direct commits to `main`/`master` require approval), and
 git safety rules live in `shared/AGENTS.md` (installed at
 `~/.claude/rules/shared-standards.md`). Do not duplicate or weaken them here.
 
