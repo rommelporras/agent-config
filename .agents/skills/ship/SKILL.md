@@ -47,9 +47,9 @@ Repo-local release workflow for `agent-config`. Never run without explicit user 
    - Run `git push origin main && git push origin v<VERSION>` (never `--force`).
    - If `git push origin main` is rejected by branch protection (e.g., `GH013` requiring pull requests):
      1. Delete the unpushed local tag: `git tag -d v<VERSION>`.
-     2. Move the release commit to `feature/release-v<VERSION>-changelog` and rewind local `main` cleanly (`git checkout -b feature/release-v<VERSION>-changelog HEAD && git branch -f main origin/main`; never `git reset --hard` or `--force`).
-     3. Push the branch, open a PR (`gh pr create`), wait for CI (`gh pr checks --watch`), merge on green, then `git checkout main && git pull origin main`.
-     4. Re-create the annotated tag `v<VERSION>` on merged `main` and run `git push origin v<VERSION>`.
+     2. Run `git fetch origin` and confirm `git log --oneline origin/main..HEAD` shows only the release commit; then move it to `feature/release-v<VERSION>-changelog` and rewind local `main` cleanly (`git checkout -b feature/release-v<VERSION>-changelog HEAD && git branch -f main origin/main`; never `git reset --hard` or `git push --force`).
+     3. Run `git push -u origin feature/release-v<VERSION>-changelog`, open a ready-for-review PR (`gh pr create`), wait for CI (`gh pr checks --watch`), and leave the PR open for maintainer merge (per `shared/AGENTS.md`).
+     4. Once the maintainer confirms merge, run `git checkout main && git pull --ff-only origin main && git branch -d feature/release-v<VERSION>-changelog`, re-create `git tag -a v<VERSION> -m "v<VERSION> - <Short Title>"` on merged `main`, and run `git push origin v<VERSION>`.
    - If `git push` fails due to missing SSH agent or credentials in the agent shell, **stop cleanly**, print `git push origin main && git push origin v<VERSION>` for the user's terminal, and resume Step 7 once the user confirms the push succeeded.
    - Verify the tag is on `origin` (`git ls-remote origin "refs/tags/v<VERSION>"`) before creating the GitHub Release.
 7. **Create GitHub Release (Safe Heredoc)**:
