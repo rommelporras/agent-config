@@ -108,6 +108,6 @@ Note: Per [shared/AGENTS.md](shared/AGENTS.md#5-security-privacy-cloud--git-oper
 
 ## Contributing & License
 
-Changes to `main` go through pull requests (`feature/<name>` branches) with the verification commands above passing.
+Changes to `main` go through pull requests (`feature/<name>` branches) with the verification commands above passing. [`.github/workflows/pr-title.yml`](.github/workflows/pr-title.yml) checks that PR titles follow Conventional Commits, and [`.github/dependabot.yml`](.github/dependabot.yml) groups weekly GitHub Actions updates.
 
 MIT — see [LICENSE](LICENSE).

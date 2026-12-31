@@ -1,0 +1,41 @@
+name: Bug or Security Hardening
+description: Report a broken behavior, regression, or security/isolation gap
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Antigravity
+        - Codex
+        - Claude Code
+        - Installer (setup.sh)
+        - CI / Tooling
+        - Shared Rules & Skills
+    validations:
+      required: false
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem & Evidence
+      description: Describe what broke or the hardening gap, with exact file paths, commit SHA, or error output.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction / Environment
+      description: Optional steps, flags, OS, or harness version to reproduce.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Verifiable checklist for closing this issue.
+      placeholder: |
+        - [ ] Regression test reproduces the issue before the fix
+        - [ ] Existing verification checks pass
+    validations:
+      required: true
