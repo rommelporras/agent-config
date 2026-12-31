@@ -20,11 +20,13 @@ from .constants import (
 from .detectors import (
     classify_learning_proposal,
     clean_user_input_text,
-    collapse_root_sessions,
     detect_root_signals,
+    strip_for_pushback_check,
+)
+from .sessions import (
+    collapse_root_sessions,
     is_self_audit_session,
     normalize_tool_call,
-    strip_for_pushback_check,
 )
 from .discovery import _read_all_records, discover_surfaces, read_incremental_transcript
 from .github_dedup import (

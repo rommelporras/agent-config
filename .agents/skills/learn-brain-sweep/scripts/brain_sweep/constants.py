@@ -15,12 +15,19 @@ HEAD_HASH_BYTES = 4096
 HEAD_HASH_HEX_LEN = 16
 MAX_SINGLE_SESSION_PROPOSALS = 2
 ABNORMAL_STATUSES = frozenset({"CANCELED", "CANCELLED", "REJECTED", "ERROR", "INVALID"})
+SENTINEL_MARKER = "<!-- learn-brain-sweep:sentinel -->"
 SELF_AUDIT_MARKERS = (
     "scan_brain_sessions.py",
     "analyze_usage.py",
     "/learn-brain-sweep",
     "/retro",
-    "<!-- learn-brain-sweep:sentinel -->",
+    SENTINEL_MARKER,
+)
+SELF_AUDIT_CMD_RE = re.compile(r"(?:^|[\s/\"'])(?:scan_brain_sessions\.py|analyze_usage\.py)\b")
+INTERNAL_PATH_PREFIXES = ("/tmp/", "/usr/", "/etc/", "/proc/", "/dev/")
+HOME_INTERNAL_DIR_RE = re.compile(
+    r"(?:/(?:home|Users)/[^/]+|[A-Za-z]:/Users/[^/]+|/mnt/[A-Za-z]/Users/[^/]+)/\.(?:gemini|local|cache|config)(?:/|$)",
+    re.IGNORECASE,
 )
 REPO_RELATIVE_PREFIXES = ("shared/", "antigravity/", ".agents/", "claude/", "codex/", "tests/")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
@@ -29,12 +36,24 @@ CORRECTION_RE = re.compile(
     r"\b(?:no\b|stop\b|wrong\b|don't\b|do not\b|undo\b|revert\b|instead\b|not what|always\b|never\b)",
     re.IGNORECASE,
 )
+TASK_PROMPT_START_RE = re.compile(
+    r"^(?:read|implement|create|audit|review|fix|update|run|check|investigate|write|add|refactor|merge|deploy)\b",
+    re.IGNORECASE,
+)
+STRONG_PUSHBACK_RE = re.compile(r"\b(?:no\b|stop\b|wrong\b|undo\b|revert\b|instead\b|not what)", re.IGNORECASE)
 REJECTION_RE = re.compile(
     r"\b(?:no\b|reject|skip|don't apply|do not apply|cancel|never mind|drop this|ignore this)\b",
     re.IGNORECASE,
 )
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 SYSTEM_MESSAGE_BLOCK_RE = re.compile(r"<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>", re.DOTALL | re.IGNORECASE)
+ADDITIONAL_METADATA_BLOCK_RE = re.compile(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", re.DOTALL | re.IGNORECASE)
+USER_REQUEST_TAG_RE = re.compile(r"</?USER_REQUEST>", re.IGNORECASE)
+HOME_PREFIX_RE = re.compile(
+    r"(?:/mnt/[A-Za-z]/Users/[^/\\\s\"':]+|/(?:home|Users)/[^/\\\s\"':]+|[A-Za-z]:\\Users\\[^/\\\s\"':]+)",
+    re.IGNORECASE,
+)
+FAILED_EXIT_CODE_RE = re.compile(r"^command exited with code (?!0\b)\d+", re.MULTILINE | re.IGNORECASE)
 FENCED_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
 MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
