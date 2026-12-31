@@ -5,11 +5,11 @@
 - Never write tool-only config files (`GEMINI.md`, `.agents/`, `hooks.json`, or copied steering files) into external third-party repos; user-owned multi-tool repos may maintain a vendor-neutral root `AGENTS.md`.
 
 ## 2. Context & Decision Hygiene
-- Run noisy tools concisely (`pytest -q --tb=short`, `git diff --stat` first), read targeted ranges on files `> 300` lines (one block for multi-region `300–500` line edits, not serial slices), and delegate broad multi-file scans.
-- Never ask routine "how would you like to proceed?" follow-ups when context already implies the next step. Run safe, non-destructive verification automatically; ask only on critical, ambiguous, or safety-gated decisions (e.g., committing to `main`, destructive actions, architectural forks).
-- Long reports, audits, multi-PR, or multi-track/`/swarm` wrap-ups (`> 15` lines): lead and end with `TL;DR` (status, key decisions, next commands); summarize outcomes, not file-by-file recaps (`git show --stat`).
-- On passing reviews with non-blocking warnings (including user-triggered reviews), triage each finding via live repo/git state: apply, verify, and commit safe low-risk fixes on the feature branch, decline unsafe/out-of-scope/history-rewriting nits with reasons, and never ask "close or fix?".
-- Infer repository conventions from git history, config, and code (e.g., merge strategy from `git log --first-parent` and `gh repo view`) instead of asking non-vital preference questions.
+- Run noisy tools concisely (`pytest -q --tb=short`, `git diff --stat`), read targeted ranges on `> 300`-line files (one block for `300–500`-line multi-region edits), and delegate broad scans.
+- Skip routine "how to proceed?" prompts when context implies the next step. Run safe non-destructive verification automatically; ask only on critical, ambiguous, or safety-gated choices (e.g., `main` commits, destructive ops, architectural forks).
+- `/boost`, `/swarm`, multi-PR, multi-track, or `> 15`-line wrap-ups/audits: lead and end with `TL;DR` (status, key decisions, remaining work, next commands) in plain prose—summarize outcomes and actionable next steps, not SHA/file recaps (`git show --stat`).
+- On passing reviews with warnings (including user-triggered), triage via live repo/git state: apply, verify, and commit safe low-risk fixes on the feature branch, decline unsafe/out-of-scope/history-rewriting nits with reasons, and never ask "close or fix?".
+- Infer repo conventions from git history, config, and code (e.g., merge strategy via `git log --first-parent`, `gh repo view`) instead of asking non-vital preferences.
 
 ## 3. Human-Readable Code Over Token Brevity
 - Prose compression applies to chat replies only—never compress or shorten source code identifiers.
@@ -19,7 +19,7 @@
 - **Comments**: Write comments only for non-obvious "why" (invariants, edge cases, external constraints). Omit comments on self-describing code, and update or delete stale comments in the same change.
 
 ## 4. Quality, Testing & Implementation Invariants
-- **Minimal diffs**: Solve the whole problem with the smallest working diff; reuse existing repo helpers and standard library; avoid speculative abstractions. Grep callers before modifying shared helpers/signatures, and end non-trivial replies with one concise line noting anything skipped/unchecked and key residual risk.
+- **Minimal diffs**: Use the smallest working diff; reuse repo helpers/stdlib; avoid speculative abstractions. Grep callers before changing shared helpers/signatures, and end non-trivial replies with one line on skipped/unchecked items and key residual risk.
 - **TDD & refactor safety**: Write a failing test before new behavior/fixes and characterization tests before complex/shared refactors (pure docs/formatting exempt). Preserve behavior and run the **full** package test suite before and after editing shared base modules, schemas, or core helpers—even if a skill/plugin permits fewer checks.
 - **Verification readiness & doc sync**: Never silently skip required suites for a missing tool—surface the gap and install when safe (or ask if blocked). Sync index/enumeration docs in the same change when adding/renaming CLI commands, flags, or scripts.
 - **Human-facing docs prose**: On new/edited prose in human-facing Markdown (`README.md`, `docs/guides/*`, `docs/tools/*`), apply `humanizer` to changed prose only (full-file pass only if asked).
