@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -72,13 +72,13 @@ def _mask_session_id(session_id: str, strict_privacy: bool) -> str:
     return hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:8]
 
 
-def _unwrap_scalar(val: Any) -> Any:
+def _unwrap_scalar(raw_value: Any) -> Any:
     """Decode JSON-encoded scalar strings emitted by compact `transcript.jsonl`."""
-    if not isinstance(val, str):
-        return val
-    stripped = val.strip()
+    if not isinstance(raw_value, str):
+        return raw_value
+    stripped = raw_value.strip()
     if not stripped:
-        return val
+        return raw_value
     if stripped[0] in ('"', "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9") or stripped in (
         "true",
         "false",
@@ -87,32 +87,32 @@ def _unwrap_scalar(val: Any) -> Any:
         try:
             decoded = json.loads(stripped)
         except json.JSONDecodeError:
-            return val
+            return raw_value
         if isinstance(decoded, (str, int, float, bool)):
             return decoded
-    return val
+    return raw_value
 
 
 def unwrap_args(raw_args: Any) -> dict[str, Any]:
     """Normalize tool call `args` dictionary across compact and full transcript formats."""
     if not isinstance(raw_args, dict):
         return {}
-    return {str(k): _unwrap_scalar(v) for k, v in raw_args.items()}
+    return {str(arg_key): _unwrap_scalar(arg_value) for arg_key, arg_value in raw_args.items()}
 
 
-def _coerce_int(val: Any) -> int | None:
+def _coerce_int(raw_value: Any) -> int | None:
     """Safely coerce numeric or numeric-string line bounds to int while rejecting booleans."""
-    if isinstance(val, bool) or val is None:
+    if isinstance(raw_value, bool) or raw_value is None:
         return None
-    if isinstance(val, int):
-        return val
-    if isinstance(val, float) and val.is_integer():
-        return int(val)
-    if isinstance(val, str):
-        s = val.strip()
-        if s.lstrip("-").isdigit():
+    if isinstance(raw_value, int):
+        return raw_value
+    if isinstance(raw_value, float) and raw_value.is_integer():
+        return int(raw_value)
+    if isinstance(raw_value, str):
+        stripped_text = raw_value.strip()
+        if stripped_text.lstrip("-").isdigit():
             try:
-                return int(s)
+                return int(stripped_text)
             except ValueError:
                 return None
     return None
@@ -126,12 +126,12 @@ def _parse_ts(raw_ts: Any) -> datetime | None:
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
-        dt = datetime.fromisoformat(text)
+        parsed_dt = datetime.fromisoformat(text)
     except ValueError:
         return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=UTC)
-    return dt
+    if parsed_dt.tzinfo is None:
+        return parsed_dt.replace(tzinfo=UTC)
+    return parsed_dt
 
 
 def _extract_session_id(path: Path) -> str:
@@ -144,22 +144,22 @@ def _extract_session_id(path: Path) -> str:
     return resolved.stem
 
 
-def _is_model_step(rec: dict[str, Any]) -> bool:
+def _is_model_step(record: dict[str, Any]) -> bool:
     """Return True when a transcript record represents a model turn rather than a tool result."""
-    rec_type = rec.get("type")
-    if rec_type == "PLANNER_RESPONSE":
+    record_type = record.get("type")
+    if record_type == "PLANNER_RESPONSE":
         return True
-    if rec_type in ("GENERIC", "USER_INPUT", "SYSTEM_MESSAGE"):
+    if record_type in ("GENERIC", "USER_INPUT", "SYSTEM_MESSAGE"):
         return False
-    return "model" in rec or "input_tokens" in rec or "cache_read_tokens" in rec
+    return "model" in record or "input_tokens" in record or "cache_read_tokens" in record
 
 
 def _calc_cache_hit_pct(input_tokens: int, cache_read_tokens: int) -> float | None:
     """Compute cache hit percentage rounded to 2 decimals, or None when denominator is zero."""
-    denom = input_tokens + cache_read_tokens
-    if denom <= 0:
+    denominator = input_tokens + cache_read_tokens
+    if denominator <= 0:
         return None
-    return round((cache_read_tokens / denom) * 100.0, 2)
+    return round((cache_read_tokens / denominator) * 100.0, 2)
 
 
 def _tool_signature(tool_call: dict[str, Any], strict_privacy: bool) -> tuple[str, str]:

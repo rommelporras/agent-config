@@ -27,7 +27,11 @@ Repo-local release workflow for `agent-config`. Never run without explicit user 
        .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py \
        antigravity/hooks/scripts/repo_map.py \
        antigravity/skills/retro/scripts/usage_analyzer \
-       antigravity/skills/retro/scripts/analyze_usage.py &&
+       antigravity/skills/retro/scripts/analyze_usage.py \
+       antigravity/tests/hygiene_helpers.py \
+       antigravity/tests/schemas.py \
+       tests/test_file_size_ratchet.py \
+       tests/test_brain_sweep &&
      python3 -m unittest discover -s tests -v &&
      (cd antigravity && ./setup.sh --validate && ./tests/run_tests.sh)
    ```
