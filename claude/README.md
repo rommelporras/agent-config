@@ -128,7 +128,7 @@ Evaluated by Claude Code before tools execute:
 
 - [`hooks/protect-sensitive.sh`](hooks/protect-sensitive.sh): basename/extension matching blocks sensitive writes while allowing `.env.example`, `.env.template`, `harnesses.env.example`, and `foo.env.ts`
 - [`hooks/scan-secrets.sh`](hooks/scan-secrets.sh): blocks known private key and API token patterns in written/edited content
-- [`hooks/bash-write-protect.sh`](hooks/bash-write-protect.sh): token-aware command inspection (sourcing `hooks/lib/bash_write_protect_{paths,segments}.sh` fail-closed) blocks redirects, multi-arg `tee`, destructive `rm`/`chmod`/`mkfs`/`dd`/fork bombs (including `sudo`/`env`/`command` wrappers and `/bin/rm`), and `git push` (including `git -C ... push`) while allowing safe paths like `rm -rf /tmp/build`
+- [`hooks/bash-write-protect.sh`](hooks/bash-write-protect.sh): token-aware command inspection (sourcing `hooks/lib/bash_write_protect_{paths,segments,subst}.sh` fail-closed) blocks redirects, multi-arg `tee`, destructive `rm`/`chmod`/`mkfs`/`dd`/fork bombs (including `sudo`/`env`/`command` wrappers and `/bin/rm`), and `git push` (including `git -C ... push`) while allowing safe paths like `rm -rf /tmp/build`
 - All three `PreToolUse` hooks exit `2` (fail-closed) if `jq` is unavailable or input JSON fails to parse
 
 ---

@@ -1,17 +1,15 @@
-"""Tests for modernized claude/ configuration, hooks, statusline, and privacy."""
+"""Tests for modernized claude/ configuration, statusline, catalog hooks, and privacy."""
 
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-CLAUDE_DIR = REPO_ROOT / "claude"
+from claude_hook_fixture import CLAUDE_DIR, ClaudeHookTestCase, REPO_ROOT
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
@@ -27,53 +25,7 @@ FORBIDDEN_LOCAL_PATTERNS = (
 )
 
 
-def safe_path_without(*excluded_bins):
-    dirs = []
-    for entry in os.environ.get("PATH", "").split(":"):
-        if not entry:
-            continue
-        if any(os.path.exists(os.path.join(entry, b)) for b in ("agy", *excluded_bins)):
-            continue
-        dirs.append(entry)
-    return ":".join(dirs)
-
-
-def build_filtered_bin_dir(target_dir: Path, exclude=("jq", "agy")) -> str:
-    seen = set()
-    for entry in os.environ.get("PATH", "").split(":"):
-        if not entry or not os.path.isdir(entry):
-            continue
-        for item in os.scandir(entry):
-            if item.name in exclude or item.name in seen:
-                continue
-            try:
-                if item.is_file() and os.access(item.path, os.X_OK):
-                    (target_dir / item.name).symlink_to(item.path)
-                    seen.add(item.name)
-            except OSError:
-                continue
-    return str(target_dir)
-
-
-class TestClaudeConfig(unittest.TestCase):
-    def setUp(self):
-        self.safe_path = safe_path_without()
-
-    def run_hook(self, script_name: str, payload: dict, path_override=None):
-        script = CLAUDE_DIR / "hooks" / script_name
-        env = {
-            "HOME": os.environ.get("HOME", "/tmp"),
-            "PATH": path_override if path_override is not None else self.safe_path,
-        }
-        return subprocess.run(
-            ["bash", str(script)],
-            input=json.dumps(payload),
-            env=env,
-            text=True,
-            capture_output=True,
-            timeout=10,
-        )
-
+class TestClaudeConfig(ClaudeHookTestCase):
     def test_settings_json_schema_sandbox_and_deny_rules(self):
         settings_path = CLAUDE_DIR / "settings.json"
         data = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -142,167 +94,6 @@ class TestClaudeConfig(unittest.TestCase):
         for path in removed:
             self.assertFalse(path.exists(), f"Redundant/legacy file still present: {path}")
 
-    def test_protect_sensitive_hook(self):
-        if shutil.which("jq") is None:
-            self.skipTest("jq not installed")
-
-        allowed = (
-            ".env.example",
-            ".env.template",
-            "harnesses.env.example",
-            "src/foo.env.ts",
-            "README.md",
-        )
-        for path in allowed:
-            with self.subTest(allowed=path):
-                res = self.run_hook("protect-sensitive.sh", {"tool_input": {"file_path": path}})
-                self.assertEqual(res.returncode, 0, res.stderr)
-
-        blocked = (
-            ".env",
-            ".env.local",
-            "dir/.env.production",
-            "certs/server.pem",
-            "private.key",
-            "/tmp/id_rsa",
-            "/tmp/id_ed25519",
-            "config/credentials.json",
-            "~/.aws/credentials",
-            "~/.git-credentials",
-            "~/.ssh/authorized_keys",
-            "~/.claude/hooks/bash-write-protect.sh",
-            "~/.claude/hooks/.env.example",
-            "~/.ssh/.env.example",
-            "./.claude/hooks/protect-sensitive.sh",
-        )
-        for path in blocked:
-            with self.subTest(blocked=path):
-                res = self.run_hook("protect-sensitive.sh", {"tool_input": {"file_path": path}})
-                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            no_jq_path = build_filtered_bin_dir(Path(tmp))
-            res = self.run_hook(
-                "protect-sensitive.sh",
-                {"tool_input": {"file_path": "README.md"}},
-                path_override=no_jq_path,
-            )
-            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-
-    def test_scan_secrets_hook(self):
-        if shutil.which("jq") is None:
-            self.skipTest("jq not installed")
-
-        clean = self.run_hook(
-            "scan-secrets.sh",
-            {"tool_input": {"file_path": "app.py", "content": "TOKEN_NAME = os.environ['MY_TOKEN']\n"}},
-        )
-        self.assertEqual(clean.returncode, 0, clean.stderr)
-
-        secrets = (
-            "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n",
-            "aws_key = 'AKIA1234567890ABCDEF'",
-            "sts_key = 'ASIA1234567890ABCDEF'",
-            "gh_tok = 'ghp_" + ("a" * 36) + "'",
-            "gh_fg = 'github_pat_" + ("A" * 22) + "_" + ("B" * 59) + "'",
-            "gl_tok = 'glpat-" + ("b" * 20) + "'",
-            "ant_tok = 'sk-ant-api03-" + ("c" * 80) + "'",
-            "oai_tok = 'sk-proj-" + ("d" * 40) + "'",
-        )
-        for sample in secrets:
-            with self.subTest(sample=sample[:24]):
-                res = self.run_hook(
-                    "scan-secrets.sh",
-                    {"tool_input": {"file_path": "constants.py", "content": sample}},
-                )
-                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            no_jq_path = build_filtered_bin_dir(Path(tmp))
-            res = self.run_hook(
-                "scan-secrets.sh",
-                {"tool_input": {"file_path": "app.py", "content": "ok\n"}},
-                path_override=no_jq_path,
-            )
-            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-
-    def test_bash_write_protect_hook(self):
-        if shutil.which("jq") is None:
-            self.skipTest("jq not installed")
-
-        for cmd in (
-            "rm -rf /tmp/build",
-            "rm -rf /tmp/safe",
-            "git status",
-            "echo hi > .env.example",
-            "echo '$(git push)'",
-        ):
-            with self.subTest(allowed=cmd):
-                res = self.run_hook("bash-write-protect.sh", {"tool_input": {"command": cmd}})
-                self.assertEqual(res.returncode, 0, res.stderr)
-
-        home_dir = os.environ.get("HOME", "/tmp").rstrip("/")
-        blocked = (
-            "rm -rf /",
-            "rm -rf /*",
-            "/bin/rm -rf /",
-            "sudo rm -rf /",
-            "env rm -rf /",
-            "command rm -rf /",
-            "nice -n10 rm -rf /",
-            "nice -10 rm -rf /",
-            "nice --adjustment=10 rm -rf /",
-            "nice --adjustment 10 rm -rf /",
-            "rm -rf /tmp/..",
-            "rm -rf /tmp/../",
-            "rm -rf /var/tmp/../..",
-            "rm -rf $HOME/sub/..",
-            "rm -rf ~/sub/..",
-            f"rm -rf {home_dir}",
-            f"rm -rf {home_dir}/*",
-            "chmod -R 777 /tmp/..",
-            "rm -rf ${HOME}",
-            "rm -rf ${HOME}/*",
-            "echo a > ${HOME}/.env",
-            "echo a > ~/.claude/hooks/bash-write-protect.sh",
-            "echo pwn > ~/.claude/hooks/.env.example",
-            "echo pwn > ~/.ssh/.env.example",
-            "tee ${HOME}/.env",
-            "echo x | tee ok .env",
-            "dd if=foo of=.env",
-            "git push",
-            "git -C repo push",
-            'echo "$(git push)"',
-            'echo "$(rm -rf /)"',
-            'echo "$(echo x > .env)"',
-            'echo "$(case x in a) git push;; esac)"',
-            'echo "$(case x in (a) git push;; esac)"',
-            'echo "$(# foo )\ngit push)"',
-            "`git push`",
-            'echo "`rm -rf /`"',
-            "bash --rcfile /dev/null -c 'git push'",
-            "bash -O extglob -c 'git push'",
-            "bash +O extglob -c 'git push'",
-            "bash -eo errexit -c 'git push'",
-            "bash -oc errexit 'git push'",
-            "bash -c -- 'git push'",
-            "bash -c -o errexit 'git push'",
-            "sh -o errexit -c 'rm -rf /'",
-        )
-        for cmd in blocked:
-            with self.subTest(blocked=cmd):
-                res = self.run_hook("bash-write-protect.sh", {"tool_input": {"command": cmd}})
-                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-
-        with tempfile.TemporaryDirectory() as tmp:
-            no_jq_path = build_filtered_bin_dir(Path(tmp))
-            res = self.run_hook(
-                "bash-write-protect.sh",
-                {"tool_input": {"command": "git status"}},
-                path_override=no_jq_path,
-            )
-            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-
     def test_statusline_home_shortening(self):
         if shutil.which("jq") is None:
             self.skipTest("jq not installed")
@@ -318,7 +109,7 @@ class TestClaudeConfig(unittest.TestCase):
             )
             for cwd_val, expected in cases:
                 with self.subTest(cwd=cwd_val):
-                    res = subprocess.run(
+                    proc = subprocess.run(
                         ["bash", str(script)],
                         input=json.dumps({"workspace": {"current_dir": cwd_val}}),
                         env={"HOME": str(home), "PATH": self.safe_path},
@@ -326,8 +117,8 @@ class TestClaudeConfig(unittest.TestCase):
                         capture_output=True,
                         timeout=10,
                     )
-                    self.assertEqual(res.returncode, 0, res.stderr)
-                    plain = ANSI_RE.sub("", res.stdout).strip()
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    plain = ANSI_RE.sub("", proc.stdout).strip()
                     self.assertEqual(plain, expected)
 
     def test_statusline_rejects_arithmetic_injection_and_non_numeric_fields(self):
@@ -348,7 +139,7 @@ class TestClaudeConfig(unittest.TestCase):
                 },
                 "rate_limits": {"five_hour": {"used_percentage": "oops"}},
             }
-            res = subprocess.run(
+            proc = subprocess.run(
                 ["bash", str(script)],
                 input=json.dumps(payload),
                 env={"HOME": tmp, "PATH": self.safe_path},
@@ -356,12 +147,12 @@ class TestClaudeConfig(unittest.TestCase):
                 capture_output=True,
                 timeout=10,
             )
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(res.stderr, "")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stderr, "")
             self.assertFalse(canary.exists(), "statusline-command.sh executed injected expression")
 
             # Leading-zero duration_ms must be parsed as base-10, not octal.
-            octal_res = subprocess.run(
+            octal_proc = subprocess.run(
                 ["bash", str(script)],
                 input=json.dumps({"workspace": {"current_dir": "/tmp/ws"}, "cost": {"total_duration_ms": "08000"}}),
                 env={"HOME": tmp, "PATH": self.safe_path},
@@ -369,14 +160,14 @@ class TestClaudeConfig(unittest.TestCase):
                 capture_output=True,
                 timeout=10,
             )
-            self.assertEqual(octal_res.returncode, 0, octal_res.stderr)
-            self.assertEqual(octal_res.stderr, "")
-            self.assertIn("0m", ANSI_RE.sub("", octal_res.stdout))
+            self.assertEqual(octal_proc.returncode, 0, octal_proc.stderr)
+            self.assertEqual(octal_proc.stderr, "")
+            self.assertIn("0m", ANSI_RE.sub("", octal_proc.stdout))
 
     def test_catalog_hooks_handle_unset_tmux_and_relative_paths(self):
         tmux_script = CLAUDE_DIR / "catalog/hooks/tmux-reminder.sh"
         env_no_tmux = {"HOME": os.environ.get("HOME", "/tmp"), "PATH": self.safe_path}
-        res_tmux = subprocess.run(
+        tmux_proc = subprocess.run(
             ["bash", str(tmux_script)],
             input=json.dumps({"tool_input": {"command": "pytest"}}),
             env=env_no_tmux,
@@ -384,14 +175,14 @@ class TestClaudeConfig(unittest.TestCase):
             capture_output=True,
             timeout=5,
         )
-        self.assertEqual(res_tmux.returncode, 0, res_tmux.stderr)
-        self.assertIn("tmux", res_tmux.stderr.lower())
+        self.assertEqual(tmux_proc.returncode, 0, tmux_proc.stderr)
+        self.assertIn("tmux", tmux_proc.stderr.lower())
 
         fmt_script = CLAUDE_DIR / "catalog/hooks/post-edit-format.sh"
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "foo.ts"
             target.write_text("const value = 1;\n", encoding="utf-8")
-            res_fmt = subprocess.run(
+            fmt_proc = subprocess.run(
                 ["bash", str(fmt_script)],
                 cwd=tmp,
                 input=json.dumps({"tool_input": {"file_path": "foo.ts"}}),
@@ -400,10 +191,10 @@ class TestClaudeConfig(unittest.TestCase):
                 capture_output=True,
                 timeout=5,
             )
-            self.assertEqual(res_fmt.returncode, 0, res_fmt.stderr)
+            self.assertEqual(fmt_proc.returncode, 0, fmt_proc.stderr)
 
     def test_privacy_and_markdown_link_and_fence_hygiene(self):
-        targets = sorted(p for p in CLAUDE_DIR.rglob("*") if p.is_file())
+        targets = sorted(path for path in CLAUDE_DIR.rglob("*") if path.is_file())
         targets.extend([REPO_ROOT / "README.md", REPO_ROOT / "harnesses.env.example"])
 
         for path in targets:
@@ -426,10 +217,7 @@ class TestClaudeConfig(unittest.TestCase):
                         continue
                     for match in LINK_RE.finditer(line):
                         target = match.group(1).strip()
-                        if (
-                            not target
-                            or target.startswith(("http://", "https://", "mailto:", "#"))
-                        ):
+                        if not target or target.startswith(("http://", "https://", "mailto:", "#")):
                             continue
                         target_path = target.split("#", 1)[0]
                         if not target_path:
