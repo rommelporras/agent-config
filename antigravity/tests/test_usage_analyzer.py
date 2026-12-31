@@ -6,9 +6,13 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import sys
 from typing import Any
 
 from schemas import PROJECT_ROOT
+
+sys.path.insert(0, str(PROJECT_ROOT / "skills" / "retro" / "scripts"))
+from usage_analyzer.analyzer import collect_transcripts
 
 
 class TestUsageAnalyzer(unittest.TestCase):
@@ -241,6 +245,114 @@ class TestUsageAnalyzer(unittest.TestCase):
             res_empty = subprocess.run([script, "--transcript", str(empty_tr), "--format", "json"], capture_output=True, text=True)
             self.assertEqual(res_empty.returncode, 0, res_empty.stderr)
             self.assertIsNone(json.loads(res_empty.stdout)["sessions"][0]["summary"]["cache_hit_pct"])
+
+    def test_mutating_find_negative_limit_and_duplicate_read_counts(self) -> None:
+        script = str(PROJECT_ROOT / "skills" / "retro" / "scripts" / "analyze_usage.py")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            brain = Path(tmpdir) / "brain"
+            brain.mkdir()
+
+            # Negative --limit rejected on both CLI and collect_transcripts API
+            neg_res = subprocess.run(
+                [script, "--brain-dir", str(brain), "--limit", "-1"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(neg_res.returncode, 0, "Expected CLI to reject --limit -1")
+            with self.assertRaises(ValueError):
+                collect_transcripts(brain, days=None, limit=-1)
+
+            # Mutating find commands must not count as read-only serial turns
+            tr_dir = brain / "44444444-aaaa-bbbb-cccc-555555555555" / ".system_generated" / "logs"
+            tr_dir.mkdir(parents=True)
+            tr_path = tr_dir / "transcript.jsonl"
+            records = [
+                {
+                    "step_index": 0,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-23T10:00:00Z",
+                    "model": "gemini-4-neon-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 20,
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "find . -delete"}}],
+                },
+                {
+                    "step_index": 1,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-23T10:00:01Z",
+                    "model": "gemini-4-neon-high",
+                    "input_tokens": 200,
+                    "cache_read_tokens": 1000,
+                    "output_tokens": 20,
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "find . -exec rm {} +"}}],
+                },
+                {
+                    "step_index": 2,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-23T10:00:02Z",
+                    "model": "gemini-4-neon-high",
+                    "input_tokens": 200,
+                    "cache_read_tokens": 1000,
+                    "output_tokens": 20,
+                    "tool_calls": [
+                        {"name": "read_file", "args": {"Path": "/home/alice/repo/a.py", "StartLine": "1", "EndLine": "50"}},
+                        {"name": "read_file", "args": {"Path": "/home/alice/repo/a.py", "StartLine": "25", "EndLine": "75"}},
+                        {"name": "read_file", "args": {"Path": "/home/alice/repo/a.py", "StartLine": "200", "EndLine": "250"}},
+                        {"name": "read_file", "args": {"Path": "/home/alice/repo/b.py", "StartLine": "1", "EndLine": "50"}},
+                        {"name": "read_file", "args": {"Path": "/home/alice/repo/b.py", "StartLine": "51", "EndLine": "100"}},
+                        {"name": "read_file", "args": {"Path": "/home/alice/repo/b.py", "StartLine": "101", "EndLine": "150"}},
+                    ],
+                },
+            ]
+            tr_path.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+
+            res = subprocess.run([script, "--transcript", str(tr_path), "--format", "json"], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            det = json.loads(res.stdout)["sessions"][0]["detectors"]
+            self.assertEqual(det["serial_read_turns"], [])
+            self.assertEqual(len(det["duplicate_reads"]), 1)
+            self.assertTrue(det["duplicate_reads"][0]["path"].endswith("/a.py"))
+            self.assertEqual(det["duplicate_reads"][0]["count"], 2)
+
+            # Read-only find across two turns still counts as serial read turns
+            ro_path = tr_dir / "ro.jsonl"
+            ro_records = [
+                {
+                    "step_index": 0,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-23T10:00:00Z",
+                    "model": "gemini-4-neon-high",
+                    "input_tokens": 1000,
+                    "cache_read_tokens": 0,
+                    "output_tokens": 20,
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "find . -name '*.py'"}}],
+                },
+                {
+                    "step_index": 1,
+                    "source": "MODEL",
+                    "type": "PLANNER_RESPONSE",
+                    "status": "DONE",
+                    "created_at": "2026-11-23T10:00:01Z",
+                    "model": "gemini-4-neon-high",
+                    "input_tokens": 200,
+                    "cache_read_tokens": 1000,
+                    "output_tokens": 20,
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "find . -type f"}}],
+                },
+            ]
+            ro_path.write_text("\n".join(json.dumps(r) for r in ro_records) + "\n", encoding="utf-8")
+            ro_res = subprocess.run([script, "--transcript", str(ro_path), "--format", "json"], capture_output=True, text=True)
+            self.assertEqual(ro_res.returncode, 0, ro_res.stderr)
+            self.assertEqual(len(json.loads(ro_res.stdout)["sessions"][0]["detectors"]["serial_read_turns"]), 1)
 
 
 if __name__ == "__main__":

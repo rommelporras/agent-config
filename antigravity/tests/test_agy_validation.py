@@ -43,6 +43,19 @@ def _extract_deny_rule_regex(desktop_permissions_text: str, rule_number: int) ->
     return match.group(1).strip()
 
 
+def _extract_ask_rule_regex(desktop_permissions_text: str, rule_number: int) -> str:
+    """Extract the `regex:...` pattern for numbered Ask rule `rule_number`."""
+    section_match = re.search(r"(?m)^###\s+\d+\s+`Ask`\s+Rules\s*$", desktop_permissions_text)
+    if section_match is None:
+        raise AssertionError("Could not find Ask Rules section in desktop-permissions.md")
+    section_text = desktop_permissions_text[section_match.end() :]
+    pattern = rf"(?m)^{rule_number}\.\s.*?\n\s*```text\n\s*regex:([^\n]+)\n\s*```"
+    match = re.search(pattern, section_text)
+    if match is None:
+        raise AssertionError(f"Could not find Ask rule #{rule_number} regex block in desktop-permissions.md")
+    return match.group(1).strip()
+
+
 def _copy_global_skills(dest_skills: Path) -> None:
     """Copy `antigravity/skills/` and `shared/skills/` into `dest_skills`, failing on collisions."""
     dest_skills.mkdir(parents=True, exist_ok=True)
@@ -335,6 +348,28 @@ class TestAgyValidationPolicyAndPermissions(unittest.TestCase):
         )
         for cmd in allowed_commands:
             self.assertIsNone(compiled.search(cmd), f"Deny #7 regex erroneously blocked: {cmd!r}")
+
+    def test_desktop_permissions_ask_4_regex_gates_gh_mutations_only(self) -> None:
+        perms_text = (PROJECT_ROOT / "docs" / "desktop-permissions.md").read_text(encoding="utf-8")
+        raw_regex = _extract_ask_rule_regex(perms_text, 4)
+        for lookaround in ("(?!", "(?=", "(?<"):
+            self.assertNotIn(lookaround, raw_regex, f"Unsupported lookaround {lookaround!r} in Ask #4 regex")
+        compiled = re.compile(raw_regex)
+
+        for prompted_cmd in (
+            "gh pr create --title x",
+            "gh pr merge 12 --merge",
+            "gh release create v0.5.0",
+        ):
+            self.assertIsNotNone(compiled.search(prompted_cmd), f"Ask #4 regex failed to match: {prompted_cmd!r}")
+
+        for unprompted_cmd in (
+            "gh pr view 12",
+            "gh pr list",
+            "gh repo view",
+            "gh issue list",
+        ):
+            self.assertIsNone(compiled.search(unprompted_cmd), f"Ask #4 regex erroneously matched: {unprompted_cmd!r}")
 
     def test_shared_policy_and_skill_layout_support_strict_validation(self) -> None:
         shared_rules = (REPO_ROOT / "shared" / "AGENTS.md").read_text(encoding="utf-8")

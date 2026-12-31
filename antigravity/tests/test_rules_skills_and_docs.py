@@ -184,6 +184,20 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
         for skill_name, skill_path in skill_paths:
             validate_skill_file(skill_name, skill_path, MONOREPO_ROOT)
 
+        global_skill_metadata_lines: list[str] = []
+        for _skill_name, skill_path in skill_paths:
+            if skill_path.is_relative_to(MONOREPO_ROOT / ".agents" / "skills"):
+                continue
+            fm, _ = parse_frontmatter(skill_path.read_text(encoding="utf-8"))
+            assert fm is not None
+            global_skill_metadata_lines.append(f"{fm['name']}: {fm['description']}")
+        global_skill_metadata_tokens = estimate_tokens("\n".join(global_skill_metadata_lines))
+        self.assertLess(
+            global_skill_metadata_tokens,
+            2500,
+            f"Global AGY skill metadata estimate exceeds budget (~{global_skill_metadata_tokens:,} >= 2,500 tokens)",
+        )
+
         for ref_path in (
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/linux-fs-toctou.md",
             MONOREPO_ROOT / "shared" / "skills" / "go-systems-security/references/subprocess-git.md",
