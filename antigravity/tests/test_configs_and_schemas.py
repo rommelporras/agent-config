@@ -2,13 +2,17 @@
 
 import json
 import stat
+import subprocess
+import tomllib
 import unittest
+from typing import Any
 
 import jsonschema
-
+import yaml
 from schemas import (
     HOOKS_CONFIG_SCHEMA,
     MCP_CONFIG_SCHEMA,
+    MONOREPO_ROOT,
     PROJECT_ROOT,
     SETTINGS_SCHEMA,
     expand_command_path,
@@ -167,6 +171,35 @@ class TestConfigsAndSchemas(unittest.TestCase):
             "tests/run_e2e_tests.sh",
         ):
             self.assertFalse((PROJECT_ROOT / retired).exists(), f"Retired file still present: {retired}")
+
+    def test_all_tracked_json_yaml_and_toml_files_parse_cleanly(self) -> None:
+        raw_output = subprocess.check_output(
+            ["git", "ls-files", "-z", "*.json", "*.yml", "*.yaml", "*.toml"],
+            cwd=MONOREPO_ROOT,
+            text=False,
+        )
+        rel_paths = sorted(item.decode("utf-8") for item in raw_output.split(b"\0") if item)
+        json_paths = [rel for rel in rel_paths if rel.endswith(".json")]
+        yaml_paths = [rel for rel in rel_paths if rel.endswith((".yml", ".yaml"))]
+        toml_paths = [rel for rel in rel_paths if rel.endswith(".toml")]
+        self.assertGreater(len(json_paths), 0)
+        self.assertGreater(len(yaml_paths), 0)
+        self.assertGreater(len(toml_paths), 0)
+
+        for rel_path in json_paths:
+            with self.subTest(path=rel_path):
+                parsed_json: Any = json.loads((MONOREPO_ROOT / rel_path).read_text(encoding="utf-8"))
+                self.assertIsNotNone(parsed_json)
+
+        for rel_path in yaml_paths:
+            with self.subTest(path=rel_path):
+                parsed_yaml: Any = yaml.safe_load((MONOREPO_ROOT / rel_path).read_text(encoding="utf-8"))
+                self.assertIsNotNone(parsed_yaml)
+
+        for rel_path in toml_paths:
+            with self.subTest(path=rel_path):
+                parsed_toml = tomllib.loads((MONOREPO_ROOT / rel_path).read_text(encoding="utf-8"))
+                self.assertIsInstance(parsed_toml, dict)
 
 
 if __name__ == "__main__":

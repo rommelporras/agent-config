@@ -3,8 +3,8 @@
 import json
 import os
 import stat
-from test_codex_setup import InstallerFixture
 
+from test_codex_setup import InstallerFixture
 
 SAMPLE_TEMPLATE = {
     "model": "Orchestrator (Neon)",

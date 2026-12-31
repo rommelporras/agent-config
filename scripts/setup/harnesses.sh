@@ -217,12 +217,12 @@ init_managed_paths() {
     )
     local -A seen_agy_skills=()
     for skill_dir in "${agy_skills[@]}"; do
-      skill_name="$(basename "${skill_dir}")"
+      skill_name="${skill_dir##*/}"
       seen_agy_skills["${skill_name}"]=1
       SYMLINK_PAIRS+=("${skill_dir}|${AGY_SKILLS_PARENT}/${skill_name}")
     done
     for skill_dir in "${shared_skills[@]}"; do
-      skill_name="$(basename "${skill_dir}")"
+      skill_name="${skill_dir##*/}"
       if [ -n "${seen_agy_skills[${skill_name}]+isset}" ]; then
         echo "[ABORT] Skill name collision between antigravity/skills and shared/skills: ${skill_name}" >&2
         exit 1
@@ -239,7 +239,7 @@ init_managed_paths() {
   if [ "${HARNESS_CODEX}" = true ]; then
     SYMLINK_PAIRS+=("${REPO_ROOT}/codex/AGENTS.md|${CODEX_HOME_DIR}/AGENTS.md")
     for skill_dir in "${shared_skills[@]}"; do
-      skill_name="$(basename "${skill_dir}")"
+      skill_name="${skill_dir##*/}"
       SYMLINK_PAIRS+=("${skill_dir}|${HOME}/.agents/skills/${skill_name}")
     done
 
@@ -275,7 +275,7 @@ init_managed_paths() {
     )
     local rule_name
     for rule_file in "${claude_rules[@]}"; do
-      rule_name="$(basename "${rule_file}")"
+      rule_name="${rule_file##*/}"
       if [ "${rule_name}" = "shared-standards.md" ]; then
         echo "[ABORT] claude/rules/shared-standards.md collides with shared/AGENTS.md rule target." >&2
         exit 1
@@ -284,12 +284,12 @@ init_managed_paths() {
     done
     local -A seen_claude_skills=()
     for skill_dir in "${claude_skills[@]}"; do
-      skill_name="$(basename "${skill_dir}")"
+      skill_name="${skill_dir##*/}"
       seen_claude_skills["${skill_name}"]=1
       SYMLINK_PAIRS+=("${skill_dir}|${CLAUDE_SKILLS_PARENT}/${skill_name}")
     done
     for skill_dir in "${shared_skills[@]}"; do
-      skill_name="$(basename "${skill_dir}")"
+      skill_name="${skill_dir##*/}"
       if [ -n "${seen_claude_skills[${skill_name}]+isset}" ]; then
         echo "[ABORT] Skill name collision between claude/skills and shared/skills: ${skill_name}" >&2
         exit 1

@@ -9,6 +9,7 @@ import subprocess
 import tomllib
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 from installer_fixture import (
     CHECKPOINT_SKILL_TEMPLATES,
@@ -22,11 +23,11 @@ try:
 except ImportError:  # pragma: no cover - optional dependency on minimal hosts
     yaml = None
 
-__all__ = ["InstallerFixture", "REPO_ROOT", "TestCodexConfigOwnership"]
+__all__ = ["REPO_ROOT", "InstallerFixture", "TestCodexConfigOwnership"]
 
 
 class TestCodexConfigOwnership(InstallerFixture):
-    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+    CODEX_ENV: ClassVar[dict[str, str]] = {"ACTIVE_HARNESSES": "antigravity,codex"}
 
     def test_installed_checkpoint_skills_resolve_templates_in_both_harnesses(self):
         self.assert_success(env_overrides=self.CODEX_ENV)
@@ -171,6 +172,7 @@ class TestCodexConfigOwnership(InstallerFixture):
             skill_md = skill_dir / "SKILL.md"
             match = re.match(r"^---\s*\n(.*?)\n---\s*\n", skill_md.read_text(encoding="utf-8"), re.DOTALL)
             self.assertIsNotNone(match)
+            assert match is not None
             frontmatter = yaml.safe_load(match.group(1))
             self.assertIsInstance(frontmatter, dict)
             self.assertEqual(frontmatter.get("name"), skill_dir.name)
@@ -239,6 +241,10 @@ class TestCodexConfigOwnership(InstallerFixture):
         )
         lock_probe.chmod(0o755)
 
+        real_flock = shutil.which("flock")
+        self.assertIsNotNone(real_flock)
+        assert real_flock is not None
+
         dir_fd = os.open(backup_root, os.O_RDONLY)
         try:
             fcntl.flock(dir_fd, fcntl.LOCK_EX)
@@ -246,10 +252,11 @@ class TestCodexConfigOwnership(InstallerFixture):
                 [self.checkout / "setup.sh"],
                 cwd=self.checkout,
                 env={"HOME": str(self.home), "PATH": f"{tools_dir}:{os.environ['PATH']}",
-                     "REAL_FLOCK": shutil.which("flock"), **self.CODEX_ENV},
+                     "REAL_FLOCK": real_flock, **self.CODEX_ENV},
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             )
             try:
+                assert process.stderr is not None
                 self.assertEqual(process.stderr.readline().strip(), "entering flock")
                 # A cooperating installer finishes replacing the symlink before releasing its lock.
                 agents_dir.unlink()

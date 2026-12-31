@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from claude_hook_fixture import CLAUDE_DIR, ClaudeHookTestCase, REPO_ROOT
+from claude_hook_fixture import CLAUDE_DIR, REPO_ROOT, ClaudeHookTestCase
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")

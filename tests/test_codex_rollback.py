@@ -2,12 +2,13 @@
 
 import stat
 import unittest
+from typing import ClassVar
 
 from installer_fixture import RETIRED_EXPLORER_TOML, InstallerFixture
 
 
 class TestCodexRollbackAndRetirement(InstallerFixture):
-    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+    CODEX_ENV: ClassVar[dict[str, str]] = {"ACTIVE_HARNESSES": "antigravity,codex"}
 
     def test_legacy_rollback_preserves_config_and_reports_backup(self):
         self.config.parent.mkdir()

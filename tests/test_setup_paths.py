@@ -1,11 +1,13 @@
 """Check installer and recovery path boundaries with temporary homes."""
 
 import os
+from typing import ClassVar
+
 from test_codex_setup import InstallerFixture
 
 
 class SetupPathTests(InstallerFixture):
-    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+    CODEX_ENV: ClassVar[dict[str, str]] = {"ACTIVE_HARNESSES": "antigravity,codex"}
 
     def test_external_codex_home_is_rejected_before_install(self):
         external = self.checkout.parent / "external"

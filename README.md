@@ -44,7 +44,9 @@ Useful commands:
 ```text
 tethys/
 ├── setup.sh                # Cross-harness installer (--dry-run, --check, --harnesses, --rollback)
-├── scripts/setup/          # Modular libraries sourced by setup.sh
+├── scripts/
+│   ├── run_root_tests.py   # Parallel root test runner with per-module timing summary
+│   └── setup/              # Modular libraries sourced by setup.sh
 ├── harnesses.env.example   # Template for gitignored .local/harnesses.env
 ├── shared/
 │   ├── AGENTS.md           # Global engineering, naming, testing, and security standards
@@ -84,12 +86,12 @@ bash -n setup.sh scripts/setup/*.sh antigravity/setup.sh antigravity/scripts/*.s
 shellcheck -S warning setup.sh scripts/setup/*.sh antigravity/setup.sh antigravity/scripts/*.sh antigravity/statusline/statusline.sh antigravity/hooks/scripts/*.sh antigravity/tests/run_tests.sh claude/hooks/*.sh claude/hooks/lib/*.sh claude/statusline-command.sh claude/catalog/hooks/*.sh
 ./setup.sh --check
 uvx ruff check .
-uvx mypy .agents/skills/learn-brain-sweep/scripts/brain_sweep .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py antigravity/hooks/scripts/repo_map.py antigravity/skills/retro/scripts/usage_analyzer antigravity/skills/retro/scripts/analyze_usage.py antigravity/tests/hygiene_helpers.py antigravity/tests/schemas.py tests/test_file_size_ratchet.py tests/test_brain_sweep
-python3 -m unittest discover -s tests -v
+uvx mypy scripts tests antigravity/tests antigravity/hooks/scripts/repo_map.py antigravity/skills/retro/scripts .agents/skills/learn-brain-sweep/scripts
+python3 scripts/run_root_tests.py --workers 4 --slow-top 10
 ./antigravity/tests/run_tests.sh
 ```
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `bash -n`, `shellcheck -S warning`, `ruff check .`, `mypy` (strict on `brain_sweep` and `scan_brain_sessions`), `(cd antigravity && ./setup.sh --validate)`, root unit tests (including the 450-line file-size ratchet in `tests/test_file_size_ratchet.py`), and `./antigravity/tests/run_tests.sh` on pull requests and pushes to `main`. `./setup.sh --check` is a local post-install check and is not run in CI.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs three parallel jobs (`lint`, `antigravity-tests`, and `root-tests`) gated by a `verify` aggregator job on pull requests, pushes to `main`, and manual dispatches. `lint` runs `bash -n`, `shellcheck -S warning`, `actionlint`, `ruff check .`, and `mypy` across all tracked Python directories (`strict` on `brain_sweep`, `scan_brain_sessions`, and `run_root_tests`). `antigravity-tests` runs `(cd antigravity && ./setup.sh --validate)` and `./antigravity/tests/run_tests.sh` (including tracked `.json`, `.yml`, `.yaml`, and `.toml` parsing). `root-tests` runs `python3 scripts/run_root_tests.py --workers 4 --slow-top 10` (including the 450-line file-size ratchet in `tests/test_file_size_ratchet.py`); sequential `python3 -m unittest discover -s tests -v` stays supported locally. `./setup.sh --check` is a local post-install check and does not run in CI.
 
 `./antigravity/tests/run_tests.sh` also enforces dual deployed always-on rule budgets (`< 3,300` est. tokens global / `< 4,000` est. tokens combined, including the `128`-byte generated header from `setup.sh`), validates frontmatter across root `.agents/skills/`, and checks links, fences, and privacy across `antigravity/docs/` and root `.agents/skills/`.
 

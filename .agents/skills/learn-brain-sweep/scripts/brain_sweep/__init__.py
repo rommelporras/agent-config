@@ -23,11 +23,6 @@ from .detectors import (
     detect_root_signals,
     strip_for_pushback_check,
 )
-from .sessions import (
-    collapse_root_sessions,
-    is_self_audit_session,
-    normalize_tool_call,
-)
 from .discovery import _read_all_records, discover_surfaces, read_incremental_transcript
 from .github_dedup import (
     COMMENT_COOLDOWN_DAYS,
@@ -73,6 +68,11 @@ from .sanitizer import (
     sanitize_proposal,
 )
 from .scanner import run_scan
+from .sessions import (
+    collapse_root_sessions,
+    is_self_audit_session,
+    normalize_tool_call,
+)
 from .state import (
     _assert_not_symlink,
     _find_pending_outbox_count,

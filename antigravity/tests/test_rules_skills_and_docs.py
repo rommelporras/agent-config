@@ -8,7 +8,6 @@ import unittest
 from pathlib import Path
 
 import jsonschema
-
 from hygiene_helpers import (
     collect_always_on_rule_texts,
     estimate_tokens,
@@ -237,19 +236,20 @@ class TestRulesAgentsSkillsAndDocsHygiene(unittest.TestCase):
             self.assertIn(marker, humanizer_text)
 
     def test_markdown_links_fences_and_public_privacy(self) -> None:
-        md_files = (
-            [PROJECT_ROOT / "README.md", PROJECT_ROOT / "AGENTS.md"]
-            + sorted((PROJECT_ROOT / "docs").rglob("*.md"))
-            + sorted((PROJECT_ROOT / ".agents" / "rules").glob("*.md"))
-            + sorted((PROJECT_ROOT / ".agents" / "agents").glob("*.md"))
-            + sorted((PROJECT_ROOT / "skills").glob("*/SKILL.md"))
-            + sorted((PROJECT_ROOT / "skills").glob("*/references/*.md"))
-            + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/SKILL.md"))
-            + sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/references/*.md"))
-            + sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/SKILL.md"))
-            + sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/references/*.md"))
-            + sorted((MONOREPO_ROOT / "docs").rglob("*.md"))
-        )
+        md_files = [
+            PROJECT_ROOT / "README.md",
+            PROJECT_ROOT / "AGENTS.md",
+            *sorted((PROJECT_ROOT / "docs").rglob("*.md")),
+            *sorted((PROJECT_ROOT / ".agents" / "rules").glob("*.md")),
+            *sorted((PROJECT_ROOT / ".agents" / "agents").glob("*.md")),
+            *sorted((PROJECT_ROOT / "skills").glob("*/SKILL.md")),
+            *sorted((PROJECT_ROOT / "skills").glob("*/references/*.md")),
+            *sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/SKILL.md")),
+            *sorted((MONOREPO_ROOT / "shared" / "skills").glob("*/references/*.md")),
+            *sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/SKILL.md")),
+            *sorted((MONOREPO_ROOT / ".agents" / "skills").glob("*/references/*.md")),
+            *sorted((MONOREPO_ROOT / "docs").rglob("*.md")),
+        ]
         tracked = subprocess.run(
             ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
             cwd=PROJECT_ROOT,

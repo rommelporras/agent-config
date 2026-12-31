@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT, write_jsonl
+from .fixtures import REPO_ROOT, BrainSweepTestCase, write_jsonl
 
 
 class TestBrainSweepRegressions(BrainSweepTestCase):

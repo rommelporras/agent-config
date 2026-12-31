@@ -2,11 +2,13 @@
 
 import os
 import shutil
+from typing import ClassVar
+
 from test_codex_setup import InstallerFixture
 
 
 class RollbackProgressTests(InstallerFixture):
-    CODEX_ENV = {"ACTIVE_HARNESSES": "antigravity,codex"}
+    CODEX_ENV: ClassVar[dict[str, str]] = {"ACTIVE_HARNESSES": "antigravity,codex"}
 
     def install_shim(self, name, body):
         directory = self.checkout / "test-bin"

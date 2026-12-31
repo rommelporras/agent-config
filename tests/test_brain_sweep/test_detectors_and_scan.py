@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT
+from .fixtures import REPO_ROOT, BrainSweepTestCase
 
 
 class TestBrainSweepDetectorsAndScan(BrainSweepTestCase):

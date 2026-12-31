@@ -127,14 +127,14 @@ class TestLiveStatusline(unittest.TestCase):
             self.assertNotIn("cache:", ansi_re.sub("", res.stdout))
 
         # 2. Quota %: flat .quota, keyed map .quota, and .quotas array (taking minimum)
-        quota_cases = [
+        quota_cases: list[tuple[dict[str, Any], str]] = [
             ({"quota": {"remaining_fraction": 0.65}}, "\x1b[0;32mquota:65%\x1b[0m"),
             ({"quota": {"a": {"remaining_fraction": 0.8}, "b": {"remaining_fraction": 0.35}}}, "\x1b[0;33mquota:35%\x1b[0m"),
             ({"quotas": [{"remaining_fraction": 0.9}, {"remaining_fraction": 0.12}]}, "\x1b[0;31mquota:12%\x1b[0m"),
         ]
         for extra, colored_expect in quota_cases:
-            payload = {"model": "M", "cwd": "/tmp", "context_window": {"used_percentage": 5}, **extra}
-            res = subprocess.run([script], input=json.dumps(payload), env=env, capture_output=True, text=True)
+            quota_payload: dict[str, Any] = {"model": "M", "cwd": "/tmp", "context_window": {"used_percentage": 5}, **extra}
+            res = subprocess.run([script], input=json.dumps(quota_payload), env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertNotIn("\\033", res.stdout)
             self.assertIn(colored_expect, res.stdout)

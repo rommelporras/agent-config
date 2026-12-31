@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from .fixtures import BrainSweepTestCase, REPO_ROOT
+from .fixtures import REPO_ROOT, BrainSweepTestCase
 
 
 class TestBrainSweepQuarantineAndRetryGuards(BrainSweepTestCase):
@@ -18,8 +18,8 @@ class TestBrainSweepQuarantineAndRetryGuards(BrainSweepTestCase):
 
     def test_two_strike_quarantine_transitions_to_skipped_unsanitizable(self) -> None:
         import argparse
-        import io
         import contextlib
+        import io
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

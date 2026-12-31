@@ -23,8 +23,14 @@ from .github_dedup import (
 )
 from .outbox import (
     REQUIRED_RETRY_FIELDS as REQUIRED_RETRY_FIELDS,
+)
+from .outbox import (
     _collect_started_isos as _collect_started_isos,
+)
+from .outbox import (
     _is_valid_retry_proposal as _is_valid_retry_proposal,
+)
+from .outbox import (
     _queue_and_collect_outbox_items as _queue_and_collect_outbox_items,
 )
 from .proposal_schema import ISSUE_REPO_RE
