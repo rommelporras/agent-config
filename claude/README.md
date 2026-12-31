@@ -85,7 +85,7 @@ Restart Claude Code after installation.
 | [`rules/performance.md`](rules/performance.md) | Subagent model routing and context window management |
 | [`hooks/protect-sensitive.sh`](hooks/protect-sensitive.sh) | Fail-closed `PreToolUse` (`Write\|Edit`) hook blocking `.env`/`.env.*` (allowing `.env.example`/`.env.template`), `.pem`, `credentials.json`, and SSH private keys |
 | [`hooks/scan-secrets.sh`](hooks/scan-secrets.sh) | Fail-closed `PreToolUse` (`Write\|Edit`) hook blocking PEM keys, AWS (`AKIA`/`ASIA`), GitHub (`gh*_`), GitLab (`glpat-`), Slack (`xox*-`), Anthropic, and OpenAI tokens |
-| [`hooks/bash-write-protect.sh`](hooks/bash-write-protect.sh) | Fail-closed `PreToolUse` (`Bash`) hook blocking redirects/`tee` to sensitive files, `rm -rf /` (`/*`, `~`, wrappers), disk/fork-bomb ops, and `git push` (including `git -C ... push`) |
+| [`hooks/bash-write-protect.sh`](hooks/bash-write-protect.sh) | Fail-closed `PreToolUse` (`Bash`) hook (with `hooks/lib/` path/segment helpers) blocking redirects/`tee` to sensitive files, `rm -rf /` (`/*`, `~`, wrappers), disk/fork-bomb ops, and `git push` (including `git -C ... push`) |
 | [`hooks/notify.sh`](hooks/notify.sh) | Cross-platform attention notification with terminal bell fallback |
 | [`skills/commit/SKILL.md`](skills/commit/SKILL.md) | `/commit` — repo-convention commit flow with branch safety, secret scan, and no AI attribution |
 | [`skills/push/SKILL.md`](skills/push/SKILL.md) | `/push` — remote validation and user-run push instructions (respecting `bash-write-protect.sh`) |
@@ -128,7 +128,7 @@ Evaluated by Claude Code before tools execute:
 
 - [`hooks/protect-sensitive.sh`](hooks/protect-sensitive.sh): basename/extension matching blocks sensitive writes while allowing `.env.example`, `.env.template`, `harnesses.env.example`, and `foo.env.ts`
 - [`hooks/scan-secrets.sh`](hooks/scan-secrets.sh): blocks known private key and API token patterns in written/edited content
-- [`hooks/bash-write-protect.sh`](hooks/bash-write-protect.sh): token-aware command inspection blocks redirects, multi-arg `tee`, destructive `rm`/`chmod`/`mkfs`/`dd`/fork bombs (including `sudo`/`env`/`command` wrappers and `/bin/rm`), and `git push` (including `git -C ... push`) while allowing safe paths like `rm -rf /tmp/build`
+- [`hooks/bash-write-protect.sh`](hooks/bash-write-protect.sh): token-aware command inspection (sourcing `hooks/lib/bash_write_protect_{paths,segments}.sh` fail-closed) blocks redirects, multi-arg `tee`, destructive `rm`/`chmod`/`mkfs`/`dd`/fork bombs (including `sudo`/`env`/`command` wrappers and `/bin/rm`), and `git push` (including `git -C ... push`) while allowing safe paths like `rm -rf /tmp/build`
 - All three `PreToolUse` hooks exit `2` (fail-closed) if `jq` is unavailable or input JSON fails to parse
 
 ---
