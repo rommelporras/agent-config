@@ -331,6 +331,30 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             self.assertEqual(scan_args.repo_root, fake_repo)
             self.assertEqual(pub_args.repo_root, fake_repo)
 
+    def test_auto_blocklist_rejects_symlink_settings_and_handles_non_dict_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            cli_dir = home / ".gemini" / "antigravity-cli"
+            cli_dir.mkdir(parents=True)
+            fake_repo = root / "agent-config"
+            (fake_repo / ".local").mkdir(parents=True)
+
+            target_settings = root / "outside_settings.json"
+            target_settings.write_text(
+                json.dumps({"trustedWorkspaces": ["/work/symlink-secret-repo"]}),
+                encoding="utf-8",
+            )
+            (cli_dir / "settings.json").symlink_to(target_settings)
+            (fake_repo / ".local" / "mcp_config.json").write_text("[]", encoding="utf-8")
+
+            blocklist = self.scanner.build_auto_blocklist(set(), home, fake_repo)
+            self.assertNotIn("symlink-secret-repo", blocklist)
+
+            (cli_dir / "settings.json").unlink()
+            (cli_dir / "settings.json").write_text(json.dumps({"trustedWorkspaces": None}), encoding="utf-8")
+            self.assertEqual(self.scanner.build_auto_blocklist(set(), home, fake_repo), set())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from .proposal_schema import ALLOWED_SURFACES
 from .sanitizer import sanitize_proposal
@@ -57,7 +57,7 @@ def _collect_started_isos(
     return started_isos
 
 
-def _is_valid_retry_proposal(proposal: Any) -> bool:
+def _is_valid_retry_proposal(proposal: Any) -> TypeGuard[dict[str, Any]]:
     """Validate minimal structural invariants for retried pending_publish outbox records."""
     if not isinstance(proposal, dict) or proposal.get("blind_verifier") != "PASS":
         return False
@@ -225,7 +225,6 @@ def _collect_retry_outbox_items(
             continue
         retry_proposal = previous_record.get("proposal")
         if _is_valid_retry_proposal(retry_proposal):
-            assert isinstance(retry_proposal, dict)
             is_clean, retry_category = sanitize_proposal(retry_proposal, blocklist, tracked_files, runtime_terms)
         else:
             is_clean, retry_category = False, "schema_validation"

@@ -259,10 +259,9 @@ def run_publish(args: argparse.Namespace) -> int:
         )
         quarantined_this_run: set[str] = set()
         if rejected_categories:
-            to_quarantine = [key for key in contributing_sessions if key not in quarantined_this_run]
-            if to_quarantine:
-                _quarantine_sessions(state, to_quarantine, now_utc)
-                quarantined_this_run.update(to_quarantine)
+            if contributing_sessions:
+                _quarantine_sessions(state, contributing_sessions, now_utc)
+                quarantined_this_run.update(contributing_sessions)
             for category in rejected_categories:
                 sys.stdout.write(f"held back: {category}\n")
 

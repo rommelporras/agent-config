@@ -136,14 +136,14 @@ def _collect_cli_settings_workspaces(home: Path, repo_name: str) -> set[str]:
     terms: set[str] = set()
     # Non-fatal when antigravity-cli/settings.json is ENOENT (Windows or terminal sandbox).
     cli_settings = home / ".gemini" / "antigravity-cli" / "settings.json"
-    if not cli_settings.is_file():
+    if not cli_settings.is_file() or cli_settings.is_symlink():
         return terms
     try:
         settings_data = json.loads(cli_settings.read_text(encoding="utf-8"))
         for workspace in settings_data.get("trustedWorkspaces", []):
             if isinstance(workspace, str):
                 terms.update(_extract_workspace_slugs(workspace, repo_name))
-    except (OSError, json.JSONDecodeError, AttributeError):
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError):
         pass
     return terms
 
@@ -179,6 +179,8 @@ def _collect_mcp_workspaces(repo_root: Path, repo_name: str) -> set[str]:
             continue
         try:
             mcp_data = json.loads(mcp_local_path.read_text(encoding="utf-8"))
+            if not isinstance(mcp_data, dict):
+                continue
             servers = mcp_data.get("mcpServers", {})
             if not isinstance(servers, dict):
                 continue
@@ -188,7 +190,7 @@ def _collect_mcp_workspaces(repo_root: Path, repo_name: str) -> set[str]:
                 for arg in server_config.get("args", []):
                     if isinstance(arg, str) and ("/" in arg or "\\" in arg):
                         terms.update(_extract_workspace_slugs(arg, repo_name))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError, AttributeError, TypeError):
             pass
     return terms
 
