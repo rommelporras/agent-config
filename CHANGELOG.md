@@ -5,6 +5,17 @@ All notable changes to this project will be documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.5.1](https://github.com/rommelporras/agent-config/releases/tag/v0.5.1) - 2026-12-31
+
+### Changed
+- **Code modularity & static guardrails**: Split `learn-brain-sweep` (`proposal_schema.py`, `outbox.py`) and 4 legacy `tests/test_brain_sweep/` files under 400 lines, driving `LEGACY_LINE_CEILINGS` in `tests/test_file_size_ratchet.py` to empty; removed all `# noqa: C901` suppressions repo-wide (`0` remaining); renamed `usage_analyzer/helpers.py` to `parsing.py` and replaced opaque variable names across `usage_analyzer/` and `repo_map.py`; expanded `mypy` coverage in CI, `README.md`, and `/ship` to 38 source files.
+- **Claude hook & test modularity**: Extracted command-substitution checks from `claude/hooks/bash-write-protect.sh` into `claude/hooks/lib/bash_write_protect_subst.sh` with fail-closed `exit 2` loading, and split `tests/test_claude_config.py` into `claude_hook_fixture.py`, `test_claude_config.py`, and `test_claude_hooks.py`.
+- **Host-scoped PR workflow & `/ship` fallback**: Scoped automated PR and parallel-worktree workflows in `shared/AGENTS.md` (with `claude/CLAUDE.md` and `claude/skills/commit/SKILL.md` aligned) to `github.com` remotes while keeping non-GitHub remotes on the active branch by default; added a protected-`main` PR fallback to `.agents/skills/ship/SKILL.md` and a retro drift guard.
+- **Documentation & tracker hygiene**: Fixed stale paths, push-policy wording, and skill documentation across 10 Markdown files, and marked Desktop GUI `Ask #4` complete in `antigravity/docs/desktop-permissions.md`.
+
+### Fixed
+- **`learn-brain-sweep` hardening & typing**: Added symlink and non-dict JSON guards to `sanitizer.py` blocklist loading, tightened `outbox._is_valid_retry_proposal` with `TypeGuard`, and resolved 6 test `mypy` errors.
+
 ## [v0.5.0](https://github.com/rommelporras/agent-config/releases/tag/v0.5.0) - 2026-12-31
 
 ### Added
