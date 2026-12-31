@@ -157,9 +157,13 @@ class TestCodexConfigOwnership(InstallerFixture):
         if yaml is None:
             self.skipTest("PyYAML not installed")
         skills = sorted(p for p in (REPO_ROOT / "shared/skills").iterdir() if p.is_dir())
+        explicit_only_ui_skills = {
+            "ship", "handoff", "no-comments", "correct",
+            *CHECKPOINT_SKILL_TEMPLATES,
+        }
         expected_ui_skills = {
             "investigate-first", "migration", "surgical-patch",
-            *CHECKPOINT_SKILL_TEMPLATES,
+            *explicit_only_ui_skills,
         }
         actual_ui_skills = set()
 
@@ -180,7 +184,7 @@ class TestCodexConfigOwnership(InstallerFixture):
                 ui_data = yaml.safe_load(openai_yaml.read_text(encoding="utf-8"))
                 self.assertIsInstance(ui_data, dict)
                 self.assertIn("interface", ui_data)
-                if skill_dir.name in CHECKPOINT_SKILL_TEMPLATES:
+                if skill_dir.name in explicit_only_ui_skills:
                     self.assertIs(ui_data["policy"]["allow_implicit_invocation"], False)
 
         self.assertEqual(actual_ui_skills, expected_ui_skills)

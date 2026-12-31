@@ -129,7 +129,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--heavy-output-chars", type=int, default=20000, help="Preceding tool output threshold.")
     parser.add_argument("--high-thinking-chars", type=int, default=2000, help="Thinking length threshold.")
     parser.add_argument("--strict-privacy", action="store_true", help="Hash session IDs and mask project directory names.")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.limit < 0:
+        parser.error("--limit must be >= 0 (0 = unlimited)")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:

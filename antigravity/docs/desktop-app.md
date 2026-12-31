@@ -6,7 +6,7 @@ Reference for running **Antigravity 2.0** alongside `agy` CLI on WSL Ubuntu, and
 
 ## 1. CLI vs. Desktop Coexistence
 
-Antigravity 2.0 and `agy` CLI share `~/.gemini/config/` and conversation transcripts, while runtime permissions and terminal-only tooling stay separate:
+Antigravity 2.0 and `agy` CLI share `~/.gemini/config/`, while conversation transcripts (`brain/`), runtime permissions, and terminal-only tooling stay separate:
 
 | Capability | Antigravity 2.0 Desktop | `agy` CLI (WSL) |
 |---|---|---|
@@ -26,7 +26,7 @@ Antigravity 2.0 and `agy` CLI share `~/.gemini/config/` and conversation transcr
 
 ## 2. Permission Presets
 
-Open **Settings (`Ctrl + ,`) → General → Permissions**:
+Open **Settings (`Ctrl + ,`) → AGENT → Permissions**:
 
 - **This computer**: **`Auto`** *(recommended — OS terminal sandbox ON; safe/reversible commands run automatically, risky or out-of-sandbox commands prompt)* or **`Default`** *(sandbox ON; prompts on any out-of-sandbox command)*.
 - **Remote**: **`Default`** *(or **`Auto`** — avoid `Turbo` so remote sessions never run unrestricted)*.
@@ -39,7 +39,7 @@ Because Antigravity 2.0 Desktop stores GUI permissions separately from `~/.gemin
 
 Use [Antigravity Desktop Permissions (Copy-Paste & Sync Tracker)](desktop-permissions.md) as the single source of truth for:
 - Tracking pending manual GUI updates against [settings.json](../settings/settings.json)
-- Copy-pasting the 7 **`Deny`** and 3 **`Ask`** Terminal command `regex:...` rules on the **`This Computer`** tab
+- Copy-pasting the 7 **`Deny`** and 4 **`Ask`** Terminal command `regex:...` rules on the **`This Computer`** tab
 - Configuring absolute-path **File Permissions** (avoiding the `~` / glob sandbox error)
 - Running the Desktop verification checklist
 

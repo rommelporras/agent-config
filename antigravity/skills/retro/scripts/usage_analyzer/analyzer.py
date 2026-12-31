@@ -278,16 +278,15 @@ def analyze_transcript(  # noqa: C901
     for norm_path, ranges in sorted(reads_by_path.items()):
         if len(ranges) < 2:
             continue
-        overlaps = False
+        overlapping_indices: set[int] = set()
         for i, (s1, e1) in enumerate(ranges):
-            for s2, e2 in ranges[i + 1 :]:
+            for j in range(i + 1, len(ranges)):
+                s2, e2 = ranges[j]
                 if s1 <= e2 and s2 <= e1:
-                    overlaps = True
-                    break
-            if overlaps:
-                break
-        if overlaps:
-            duplicate_reads.append({"path": norm_path, "count": len(ranges)})
+                    overlapping_indices.add(i)
+                    overlapping_indices.add(j)
+        if overlapping_indices:
+            duplicate_reads.append({"path": norm_path, "count": len(overlapping_indices)})
 
     top_thinking = sorted(thinking_candidates, key=lambda x: x["thinking_chars"], reverse=True)[:3]
 
@@ -325,6 +324,8 @@ def analyze_transcript(  # noqa: C901
 
 def collect_transcripts(brain_dir: Path, days: int | None, limit: int) -> tuple[list[Path], int]:
     """Discover readable `transcript.jsonl` files under `brain_dir`, counting unreadable entries."""
+    if limit < 0:
+        raise ValueError("limit must be >= 0")
     unreadable = 0
     candidates: list[tuple[float, Path]] = []
     try:

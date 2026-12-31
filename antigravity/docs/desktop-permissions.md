@@ -6,27 +6,29 @@ Antigravity 2.0 Desktop stores GUI permissions separately from `~/.gemini/antigr
 
 ## Manual Sync Tracker
 
-- [ ] 2026-12-31 — **Terminal commands → Deny #7 (`agy` prompt & interactive sessions)**: Block bare `agy`, positional prompts, wrapper/path forms (`env`/`nice`/absolute path), subshells, multiline chains, and execution/session flags (`-p`, `--print`, `--prompt`, `--mode`, `--output-format`, `--json-schema`, `--agent`, `-c`, `--continue`, `--resume`, `--sandbox`, `--model`, `--settings`) while keeping read-only validation (`agy plugin validate`, `agy agents`, `agy --version`) allowed.
-- [ ] 2026-12-04 — **Terminal commands → Deny #2 (Destructive Git)**: Replace regex to allow non-force `git push` to `main`/`master` via `Ask` while keeping `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, `+` force refspecs, `git clean -f`, and `git reset --hard` denied.
+- [ ] 2026-12-31 — **Terminal commands → Ask #4 (`gh` PR & release mutations) & Allow cleanup**: Remove any blanket `Allow` rows (`gh`, `git checkout`), restore **Ask #1** (`Git state changes`), and add **Ask #4** (`gh pr create/merge`, `gh release create`).
+- [x] 2026-12-31 — **Terminal commands → Deny #7 (`agy` prompt & interactive sessions)**: Block bare `agy`, positional prompts, wrapper/path forms (`env`/`nice`/absolute path), subshells, multiline chains, and execution/session flags (`-p`, `--print`, `--prompt`, `--mode`, `--output-format`, `--json-schema`, `--agent`, `-c`, `--continue`, `--resume`, `--sandbox`, `--model`, `--settings`) while keeping read-only validation (`agy plugin validate`, `agy agents`, `agy --version`) allowed.
+- [x] 2026-12-04 — **Terminal commands → Deny #2 (Destructive Git)**: Replace regex to allow non-force `git push` to `main`/`master` via `Ask` while keeping `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, `+` force refspecs, `git clean -f`, and `git reset --hard` denied.
 - [x] Baseline — **File Permissions (`This Computer`)**: `Deny` `/home/<user>/.aws` and `/home/<user>/.ssh` under **File reads** and **File writes**.
 
 ---
 
 ## 1. Permission Presets
 
-Open **Settings (`Ctrl + ,`) → General → Permissions**:
+Open **Settings (`Ctrl + ,`) → AGENT → Permissions**:
 
 - **This computer**: **`Auto`** *(recommended — OS terminal sandbox ON; safe/reversible commands run automatically, risky or out-of-sandbox commands prompt)* or **`Default`** *(sandbox ON; prompts on any out-of-sandbox command)*.
 - **Remote**: **`Default`** *(or **`Auto`** — avoid `Turbo` so remote sessions never run unrestricted)*.
+- **Advanced**: Use **`Tool permissions → Open`** for terminal commands and file access rules, and **`Network access rules → Open`** for allowed/denied URLs.
 
 ---
 
 ## 2. Terminal Commands (`Deny` & `Ask` Regex Rules)
 
-Open **Settings → General → Permissions → Advanced → Tool permissions → Open → Terminal commands → Open** on the **`This Computer`** tab:
+Open **Settings (`Ctrl + ,`) → AGENT → Permissions → Advanced → Tool permissions → Open → Terminal commands** on the **`This Computer`** tab:
 
 - Paste patterns starting with `regex:...` (omit the CLI `command(...)` wrapper).
-- Skip the CLI `allow` rules (`Auto` / `Default` already runs safe in-sandbox commands without prompting).
+- Skip the CLI `allow` rules (`Auto` / `Default` already runs safe in-sandbox commands without prompting). Never add a blanket `Allow: gh` rule — it auto-approves `gh pr merge`, `gh repo delete`, and `gh release create` without asking.
 - Verify **zero rows remain on `Allow`** after adding (the UI sorts `Allow` → `Ask` → `Deny`).
 
 ### 7 `Deny` Rules
@@ -60,7 +62,7 @@ Open **Settings → General → Permissions → Advanced → Tool permissions �
    regex:(^|[;&|(\n]\s*)([A-Za-z_]\w*=\S+\s+)*((env|nice)(\s+-\S+(\s+[^-\s]\S*)?)*\s+)*([A-Za-z_]\w*=\S+\s+)*(\S*/)?agy(\s*($|[;&|)\n])|\s+["']|[^;&|\n]*\s(-p|--print|--prompt|--mode|--output-format|--json-schema|--agent|-c|--continue|--resume|--sandbox|--model|--settings)($|[\s=;&|)"'])|[^;&|\n]*\s-p[^\s;&|)\n]*)
    ```
 
-### 3 `Ask` Rules
+### 4 `Ask` Rules
 
 1. **Git state changes** (`commit`, `push`, `checkout`, `switch`, `branch -d|-D`):
    ```text
@@ -74,6 +76,10 @@ Open **Settings → General → Permissions → Advanced → Tool permissions �
    ```text
    regex:\bdocker\s+(run|build)\b
    ```
+4. **`gh` PR & release mutations** (`gh pr create`, `gh pr merge`, `gh release create`; keeps read-only `gh pr view|list|checks` and `gh repo view` unprompted):
+   ```text
+   regex:\bgh\b[^;&|\n]*\b(pr(\s+(-R|--repo)(=\S+|\s+\S+))*\s+(create|merge)|release(\s+(-R|--repo)(=\S+|\s+\S+))*\s+create)\b
+   ```
 
 *(Optional extra **`Deny`** rule for pipe-to-shell installers: `regex:(^|[;&|]\s*)(curl|wget)\b.*\|\s*(ba|z)?sh\b`)*
 
@@ -81,12 +87,12 @@ Open **Settings → General → Permissions → Advanced → Tool permissions �
 
 ## 3. File Permissions (`This Computer` Tab)
 
-Open **Settings → General → File Permissions** (or **Tool permissions → File access rules → Open**) on the **`This Computer`** tab.
+Open **Settings (`Ctrl + ,`) → AGENT → Permissions → Advanced → Tool permissions → Open → File access rules** on the **`This Computer`** tab.
 
 > **Warning**: Antigravity does **not** expand `~` or filename globs (`*.env`, `**/.env`) in File Permissions. Entering `~/.ssh` triggers `sandbox configuration error: deny ~/.ssh: non-absolute file path` and breaks all sandboxed terminal commands.
 
 - Always use **absolute paths** for host credential directories (replace `<user>` with your Linux username):
-  - **File reads (`Deny`)**: `/home/<user>/.aws`, `/home/<user>/.ssh` *(optional: `/home/<user>/.gnupg`, `/home/<user>/.git-credentials`, `.env`, `.env.local`)*
+  - **File reads (`Deny`)**: `/home/<user>/.aws`, `/home/<user>/.ssh` *(optional: `/home/<user>/.gnupg`, `/home/<user>/.git-credentials`)*
   - **File writes (`Deny`)**: `/home/<user>/.aws`, `/home/<user>/.ssh` *(setting `Deny` under File reads automatically blocks writes too, so duplicating under File writes is optional)*
 
 ---

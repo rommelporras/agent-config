@@ -31,6 +31,7 @@ CSV_COLUMNS = [
 _READ_ONLY_CMD_RE = re.compile(
     r"^(?:git\s+(?:status|diff|log|show|branch|ls-files|rev-parse)\b|rg\b|grep\b|ls\b|find\b|wc\b|stat\b|head\b|tail\b)"
 )
+_MUTATING_FIND_FLAG_RE = re.compile(r"\s-(?:exec(?:dir)?|ok(?:dir)?|delete|fprint(?:0|f)?|fls)(?:\s|$)")
 _USER_HOME_RE = re.compile(r"/(?:home|Users)/[^/\s\"']+")
 
 
@@ -200,6 +201,8 @@ def _is_read_only_call(tool_call: dict[str, Any]) -> bool:
         args = unwrap_args(tool_call.get("args"))
         cmd = str(args.get("CommandLine") or "").strip()
         if any(sep in cmd for sep in ("&&", "||", "&", ";", "|", ">", "<", "$(", "`", "\n", "\r")):
+            return False
+        if re.match(r"^find\b", cmd) and _MUTATING_FIND_FLAG_RE.search(cmd):
             return False
         return bool(_READ_ONLY_CMD_RE.match(cmd))
     return False
