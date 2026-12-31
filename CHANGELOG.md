@@ -5,6 +5,23 @@ All notable changes to this project will be documented here.
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.5.0](https://github.com/rommelporras/agent-config/releases/tag/v0.5.0) - 2026-12-31
+
+### Added
+- **Cross-surface `/learn-brain-sweep` skill (`.agents/skills/learn-brain-sweep/`)**: Added explicit-only, privilege-separated scanner and publisher (`scan_brain_sessions.py`) with closed-schema validation, blind privacy verifier gating, `0600` local digest default, opt-in private-repo GitHub Issue publishing, and state/outbox locking (`tests/test_brain_sweep/`).
+- **CI & static-quality ratchet**: Added PR/push verification workflow (`.github/workflows/ci.yml`), `ruff`, strict `mypy` (19 source files), and a 450-line file-size ratchet (`tests/test_file_size_ratchet.py`).
+- **Skills & metadata budgets**: Added `correct`, `blast-radius`, and `humanizer` skills (renaming `semantic-review-refactor` to `diff-review` and adding `pstack` guide), dual deployed-header always-on rule budget gates (`< 3,300` global / `< 4,000` combined est. tokens), a `< 2,500` est. token global AGY skill metadata budget test, Desktop `Ask #4` (`gh` PR/release mutations with `-R`/`--repo` matching), and Codex explicit-only `agents/openai.yaml` gating for `ship`, `handoff`, `no-comments`, and `correct`.
+
+### Changed
+- **Modularized scripts & tests**: Split `learn-brain-sweep`, `antigravity/tests/test_suite.py` (into 9 modules), `setup.sh` (into 6 libs), `tests/test_codex_setup.py`, `analyze_usage.py` (`usage_analyzer/`), `claude/hooks/bash-write-protect.sh`, and `antigravity/setup.sh` so zero script monoliths remain on `LEGACY_LINE_CEILINGS`.
+- **Policy & workflow governance**: Permitted offline/read-only `agy` validation subcommands (`agy plugin validate`, `agy agents`, `agy --version`, `RUN_LIVE_AGY_TESTS=1 ./antigravity/tests/run_tests.sh`) while keeping prompt/interactive `agy` sessions denied; required `TL;DR` bookends, undraft-before-ready PRs, linked worktrees, autonomous warning triage, and direct AGY-only reviewer delegation.
+- **Docs & cleanup**: Synced Desktop 2.0 `AGENT → Permissions` paths, `.agents/skills/ship/SKILL.md` verification gate with CI, `antigravity/AGENTS.md`, `commit`/`milestone-signoff`/`retro` skill paths, and `UPSTREAM.md` provenance notes; made `shared/skills/blast-radius/SKILL.md` harness-neutral; removed completed `docs/superpowers/plans/2026-12-30-*.md` files.
+
+### Fixed
+- **Installer & hook hardening**: Hardened `setup.sh` globbing, rollback staging, parent ordering, newline parsing, and AGY skill discovery; hardened Claude `PreToolUse` hooks (`protect-sensitive.sh`, `scan-secrets.sh`, `bash-write-protect.sh` with fail-closed helper loading) and statusline validation.
+- **`learn-brain-sweep` live accuracy & privacy**: Excluded home-internal paths and tracked `agent-config` path stems from auto-extracted blocklist terms (using token-boundary matching and preserving explicit `.local/privacy-blocklist.txt` entries); restricted `is_self_audit_session` to user/sentinel/command invocations; added FIFO parallel-turn `DONE`-status `permission_denials` tracking with line-anchored `FAILED_EXIT_CODE_RE`; counted overlapping ranges only in `duplicate_reads`; stripped XML metadata and redacted case-insensitive Linux/WSL/Windows home prefixes in `user_snippets`; filtered long imperative task constraints and reset error clusters across `USER_INPUT`.
+- **`usage_analyzer` & `agy` deny parity**: Rejected mutating `find` flags in `_is_read_only_call`, rejected negative `--limit` on CLI and API, fixed overlapping-only `duplicate_reads` counts, and closed `agy` deny regex bypasses (flags, wrappers, subshells, multiline chains).
+
 ## [v0.4.0](https://github.com/rommelporras/agent-config/releases/tag/v0.4.0) - 2026-12-28
 
 ### Added
