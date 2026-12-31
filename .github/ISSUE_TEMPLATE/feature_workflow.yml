@@ -1,0 +1,41 @@
+name: Feature or Workflow Improvement
+description: Propose a new skill, CI improvement, refactor, or workflow change
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Antigravity
+        - Codex
+        - Claude Code
+        - Installer (setup.sh)
+        - CI / Tooling
+        - Shared Rules & Skills
+    validations:
+      required: false
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & Context
+      description: What problem does this solve and why now?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Approach
+      description: Optional scope, alternatives considered, or trade-offs.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria & Verification
+      description: Verifiable checklist showing when the change is complete.
+      placeholder: |
+        - [ ] Behavior implemented with matching docs/tests
+        - [ ] CI checks pass cleanly
+    validations:
+      required: true
