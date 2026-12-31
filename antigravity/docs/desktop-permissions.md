@@ -6,7 +6,8 @@ Antigravity 2.0 Desktop stores GUI permissions separately from `~/.gemini/antigr
 
 ## Manual Sync Tracker
 
-- [ ] 2026-12-31 — **Terminal commands → Ask #4 (`gh` PR & release mutations) & Allow cleanup**: Remove any blanket `Allow` rows (`gh`, `git checkout`), restore **Ask #1** (`Git state changes`), and add **Ask #4** (`gh pr create/merge`, `gh release create`).
+- [ ] 2026-12-31 — **Terminal commands → Ask #4 (`gh` PR & release mutations)**: Paste Ask #4 regex below.
+- [x] 2026-12-31 — **Terminal commands → Allow cleanup & Ask #1 restore**: Removed blanket `Allow: gh` and `Allow: git checkout` rows and restored **Ask #1** (`Git state changes`).
 - [x] 2026-12-31 — **Terminal commands → Deny #7 (`agy` prompt & interactive sessions)**: Block bare `agy`, positional prompts, wrapper/path forms (`env`/`nice`/absolute path), subshells, multiline chains, and execution/session flags (`-p`, `--print`, `--prompt`, `--mode`, `--output-format`, `--json-schema`, `--agent`, `-c`, `--continue`, `--resume`, `--sandbox`, `--model`, `--settings`) while keeping read-only validation (`agy plugin validate`, `agy agents`, `agy --version`) allowed.
 - [x] 2026-12-04 — **Terminal commands → Deny #2 (Destructive Git)**: Replace regex to allow non-force `git push` to `main`/`master` via `Ask` while keeping `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, `+` force refspecs, `git clean -f`, and `git reset --hard` denied.
 - [x] Baseline — **File Permissions (`This Computer`)**: `Deny` `/home/<user>/.aws` and `/home/<user>/.ssh` under **File reads** and **File writes**.

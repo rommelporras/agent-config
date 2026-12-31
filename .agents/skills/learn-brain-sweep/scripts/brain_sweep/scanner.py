@@ -12,6 +12,8 @@ from typing import Any
 
 from .constants import (
     DEFAULT_STATE_REL,
+    INTERNAL_PATH_MARKERS,
+    INTERNAL_PATH_PREFIXES,
     LOCK_EXIT_CODE,
     MAX_SINGLE_SESSION_PROPOSALS,
     SKILL_NAME,
@@ -19,10 +21,10 @@ from .constants import (
     LockBusyError,
     resolve_repo_root,
 )
-from .detectors import (
+from .detectors import detect_root_signals
+from .sessions import (
     _iter_record_tool_calls,
     collapse_root_sessions,
-    detect_root_signals,
     is_self_audit_session,
 )
 from .discovery import _read_all_records, discover_surfaces, read_incremental_transcript
@@ -170,6 +172,11 @@ def run_scan(args: argparse.Namespace) -> int:  # noqa: C901
                         for path_key in ("Path", "Cwd"):
                             raw_value = call_args.get(path_key)
                             if isinstance(raw_value, str) and raw_value.startswith("/"):
+                                normalized_path = raw_value.replace("\\", "/")
+                                if normalized_path.startswith(INTERNAL_PATH_PREFIXES) or any(
+                                    marker in normalized_path for marker in INTERNAL_PATH_MARKERS
+                                ):
+                                    continue
                                 scanned_workspaces.add(raw_value)
 
         collapsed = collapse_root_sessions(sessions)

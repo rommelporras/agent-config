@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .constants import STATE_SCHEMA_VERSION, UUID_RE
+from .constants import INTERNAL_PATH_MARKERS, INTERNAL_PATH_PREFIXES, STATE_SCHEMA_VERSION, UUID_RE
 from .state import _load_json_nofollow
 
 TOP_LEVEL_PROPOSAL_KEYS = frozenset(
@@ -71,28 +71,16 @@ LONG_QUOTE_RE = re.compile(r'(?:"[^"]{32,}"|\'[^\']{32,}\')')
 CODE_FENCE_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 GENERIC_WORKSPACE_DIRS = frozenset(
     {
-        "home",
-        "users",
-        "work",
-        "src",
-        "repos",
-        "repo",
-        "code",
-        "projects",
-        "project",
-        "personal",
-        "agent-config",
-        "antigravity",
-        "shared",
-        "claude",
-        "codex",
-        "tests",
-        "docs",
-        "scripts",
-        "skills",
-        "config",
-        "local",
-        "main",
+        "home", "users", "work", "src", "repos", "repo", "code", "projects", "project",
+        "personal", "agent-config", "antigravity", "shared", "claude", "codex", "tests",
+        "docs", "scripts", "skills", "config", "local", "main", "agents", "assets", "brain",
+        "commit", "hooks", "references", "reports", "settings", "specs", "tasks", "tools",
+        "sentinel", "logs", "cache", "state", "tmp", "temp", "build", "dist", "node_modules",
+        "plugins", "rules", "templates", "workflows", "artifacts", "fixtures", "output",
+        "public", "static", "private", "internal", "common", "utils", "helpers", "plans",
+        "notes", "lib", "bin", "cmd", "pkg", "app", "apps", "web", "api", "ui", "cli", "ide",
+        "env", "venv", "gemini", "kiro", "github", "gitlab", "workspace", "workspaces",
+        "master", "worktrees",
     }
 )
 
@@ -236,10 +224,16 @@ def _extract_workspace_slugs(raw_path: str, repo_root_name: str) -> set[str]:
     """Extract non-generic >= 4-char workspace directory slugs from a path string."""
     slugs: set[str] = set()
     normalized = raw_path.replace("\\", "/")
-    segments = [segment.strip().lower() for segment in normalized.split("/") if segment.strip()]
-    if repo_root_name and repo_root_name.lower() in segments:
+    if normalized.startswith(INTERNAL_PATH_PREFIXES) or any(m in normalized for m in INTERNAL_PATH_MARKERS):
         return slugs
-    for segment in segments:
+    raw_segments = [segment.strip().lower() for segment in normalized.split("/") if segment.strip()]
+    if repo_root_name and repo_root_name.lower() in raw_segments:
+        return slugs
+    for idx, segment in enumerate(raw_segments):
+        if idx > 0 and raw_segments[idx - 1] in ("home", "users"):
+            continue
+        if idx == len(raw_segments) - 1 and "." in segment:
+            continue
         if (
             len(segment) >= 4
             and segment not in GENERIC_WORKSPACE_DIRS
@@ -407,7 +401,8 @@ def sanitize_proposal(
                 return False, "runtime_identity"
 
         for blocked_term in blocklist:
-            if len(blocked_term) >= 4 and blocked_term.lower() in lowered_text:
+            term_lower = blocked_term.lower()
+            if len(term_lower) >= 4 and re.search(rf"(?<![a-z0-9]){re.escape(term_lower)}(?![a-z0-9])", lowered_text):
                 return False, "blocklist_term"
 
         for match in _ENTROPY_TOKEN_RE.findall(combined_text):

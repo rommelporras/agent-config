@@ -84,6 +84,7 @@ python3 .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py publish 
 - **Never** auto-edit tracked rules, skills, agents, hooks, or `settings.json` during a sweep.
 - **Never** invoke `agy` from `learn-brain-sweep` scripts, tests, or subagents (even though offline `agy` validation is allowed repo-wide).
 - **Never** commit `sidecar.json`, `.local/privacy-blocklist.txt`, or anything from `<state-dir>/`.
+- **Never** add `~/.gemini/` or `~/.local/state/` to Desktop `Projects → agent-config → Folders` (exposes OAuth tokens and `transcript_full.jsonl` as workspace roots); approve the single unsandboxed scanner command interactively, or use least-privilege `sidecar.json` `access_grants` for unattended `/automation`.
 
 ## Local Desktop `/automation` Template (Never Committed)
 
