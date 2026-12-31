@@ -19,8 +19,12 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
+          if [[ "${PR_TITLE}" == *$'\n'* || "${PR_TITLE}" == *$'\r'* ]]; then
+            echo "[ERROR] PR title must be a single line." >&2
+            exit 1
+          fi
           conventional_re='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+(,[a-z0-9._/-]+)*\))?!?: [^[:space:]].*$'
-          revert_re='^Revert ".+"$'
+          revert_re='^Revert "[^[:space:]].*"$'
           if [[ "${PR_TITLE}" =~ ${conventional_re} ]] || [[ "${PR_TITLE}" =~ ${revert_re} ]]; then
             echo "PR title OK: ${PR_TITLE}"
             exit 0
