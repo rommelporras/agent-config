@@ -13,12 +13,12 @@ One-page operational reference for `agy` v1.5.12+, model switching, review/spec/
 | `agy` | Start TUI (`Orchestrator (Neon)`, `auto` mode, OS sandbox) | `agy` |
 | `agy --sandbox` | Explicitly force OS namespace/cgroup terminal sandbox | `agy --sandbox` |
 | `agy -p "<prompt>"` | Headless single-turn execution | `agy -p "Summarize module layout" --sandbox` |
-| `agy --model <slug\|name>` | Override model (`--effort` forbidden with Orchestrator/compound slugs) | `agy --model gemini-pro-orchestrator-g1-pro` |
+| `agy --model <slug\|name>` | Override model (`--effort` forbidden with Orchestrator/compound slugs) | `agy --model gemini-4-neon-high` |
 | `agy --effort <level>` | Set thinking depth (`low\|medium\|high\|xhigh`, standalone models only) | `agy --model gemini-4-hydrogen --effort medium -p "Lint"` |
 | `agy --agent <name>` | Launch directly into a `mainAgent: true` custom agent | `agy --agent code-auditor -p "Audit staged diff"` |
 | `agy --mode <mode>` | Override automation mode (`auto`, `accept-edits`, `plan`) | `agy --mode plan` |
 | `agy --output-format json` | Emit structured JSON (`finished_reason` on early stop) | `agy -p "Audit" --output-format json --json-schema s.json` |
-| `/model` (`←`/`→` or `Tab`) | Toggle Orchestrator planner (`Planner [Neon] Argon`) inside TUI | `/model` |
+| `/model` (`←`/`→` or `Tab`) | Switch between `Orchestrator (Neon)` (default) and standalone `Gemini Neon (Medium\|High)` | `/model` |
 | `/plan` | Enter read-only planning before edits (`exit_plan_mode`) | `/plan Refactor health checks` |
 | `/grill-me` | Interactive design interview (no spec file created) | `/grill-me Split health checks` |
 | `/boost` | Deep multi-perspective reasoning and rigorous verification | `/boost Audit shared base refactor` |
@@ -67,7 +67,7 @@ For lifecycle order, `"use X, not Y"` tie-breakers, and copy-paste example promp
 
 | Tier | Mechanism | Best Use Case |
 |---|---|---|
-| **Tier 1 (Default)** | `Orchestrator (Neon)` / `(Argon)` | Single-session Plan (`Neon`/`Argon`) + Execute (`Hydrogen`) loop. |
+| **Tier 1 (Default)** | `Orchestrator (Neon)` | Single-session Plan (`Neon`) + Execute (`Hydrogen`) loop; switch to standalone `Gemini Neon (Medium\|High)` for direct effort control. |
 | **Tier 2** | `agy -p --mode auto --sandbox` | Single-turn headless scripts, CI checks, structured `--json-schema` outputs. |
 | **Tier 3** | `run_workflow` *(agent tool — ask the agent)* | Code-driven Python fan-out/aggregate (`agent()`, `parallel()`, `pipeline()`, `phase()`). |
 | **Tier 4** | `/swarm "<task>"` + `/swarm board` (`alt+s`) | Preview & quota-heavy parallel workers on a shared board (`workspace:"share"\|"branch"`). |

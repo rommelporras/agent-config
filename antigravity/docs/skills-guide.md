@@ -29,7 +29,7 @@ Human-facing lifecycle reference for the **21 installed Antigravity skills** (`6
 
 | Skill / Command | Invocation | When to use |
 |---|---|---|
-| `Orchestrator (Neon)` / `(Argon)` | Default `/model` | Connected multi-file feature or refactor inside one chat (flip Planner to `Argon` for complex invariants). |
+| `Orchestrator (Neon)` / standalone `Gemini Neon (Medium\|High)` | Default `/model` | Connected multi-file feature or refactor inside one chat (`Orchestrator (Neon)` default; standalone `Gemini Neon (High)` for complex invariants/security). |
 | `/boost` *(built-in)* | Explicit `/boost` | One deep, slippery bug with a real check that benefits from challenge-and-retry rounds. |
 | [surgical-patch](../../shared/skills/surgical-patch/SKILL.md) | Auto / `/surgical-patch` | Bug fixes or small behavior changes with Proof of Red and narrowest-layer edits. |
 | [migration](../../shared/skills/migration/SKILL.md) | Auto / `/migration` | Reversible schema, data, API, protocol, config, or dependency transitions requiring rollback proof. |
