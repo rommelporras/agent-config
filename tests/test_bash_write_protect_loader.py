@@ -37,7 +37,12 @@ class TestBashWriteProtectFailClosedLoader(unittest.TestCase):
         if shutil.which("jq") is None:
             self.skipTest("jq not installed")
 
-        for omitted in ("both", "bash_write_protect_paths.sh", "bash_write_protect_segments.sh"):
+        lib_names = (
+            "bash_write_protect_paths.sh",
+            "bash_write_protect_segments.sh",
+            "bash_write_protect_subst.sh",
+        )
+        for omitted in ("both", *lib_names):
             with self.subTest(omitted=omitted), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 hook_copy = root / "bash-write-protect.sh"
@@ -45,7 +50,7 @@ class TestBashWriteProtectFailClosedLoader(unittest.TestCase):
                 if omitted != "both":
                     lib_dir = root / "lib"
                     lib_dir.mkdir()
-                    for name in ("bash_write_protect_paths.sh", "bash_write_protect_segments.sh"):
+                    for name in lib_names:
                         if name != omitted:
                             shutil.copy2(LIB_DIR_SRC / name, lib_dir / name)
                 res = self._run_hook(hook_copy, "rm -rf /", root)
@@ -58,20 +63,25 @@ class TestBashWriteProtectFailClosedLoader(unittest.TestCase):
         if os.geteuid() == 0:
             self.skipTest("root ignores chmod 000")
 
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            hook_copy = root / "bash-write-protect.sh"
-            lib_dir = root / "lib"
-            shutil.copy2(HOOK_SRC, hook_copy)
-            shutil.copytree(LIB_DIR_SRC, lib_dir)
-            target = lib_dir / "bash_write_protect_paths.sh"
-            target.chmod(0o000)
-            try:
-                res = self._run_hook(hook_copy, "echo x > .env", root)
-            finally:
-                target.chmod(0o644)
-            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-            self.assertIn("BLOCKED:", res.stderr)
+        for unreadable in (
+            "bash_write_protect_paths.sh",
+            "bash_write_protect_segments.sh",
+            "bash_write_protect_subst.sh",
+        ):
+            with self.subTest(unreadable=unreadable), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                hook_copy = root / "bash-write-protect.sh"
+                lib_dir = root / "lib"
+                shutil.copy2(HOOK_SRC, hook_copy)
+                shutil.copytree(LIB_DIR_SRC, lib_dir)
+                target = lib_dir / unreadable
+                target.chmod(0o000)
+                try:
+                    res = self._run_hook(hook_copy, "echo x > .env", root)
+                finally:
+                    target.chmod(0o644)
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+                self.assertIn("BLOCKED:", res.stderr)
 
     def test_failed_readlink_does_not_source_from_untrusted_cwd(self) -> None:
         if shutil.which("jq") is None:
@@ -87,7 +97,11 @@ class TestBashWriteProtectFailClosedLoader(unittest.TestCase):
             # Plant dummy lib files in CWD to prove hook never falls back to $PWD.
             cwd_lib = root / "lib"
             cwd_lib.mkdir()
-            for name in ("bash_write_protect_paths.sh", "bash_write_protect_segments.sh"):
+            for name in (
+                "bash_write_protect_paths.sh",
+                "bash_write_protect_segments.sh",
+                "bash_write_protect_subst.sh",
+            ):
                 (cwd_lib / name).write_text("check_segment() { return 0; }\n", encoding="utf-8")
 
             path_override = f"{bin_dir}:{os.environ['PATH']}"
