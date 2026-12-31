@@ -12,7 +12,7 @@ from typing import Any
 
 from .constants import (
     DEFAULT_STATE_REL,
-    INTERNAL_PATH_MARKERS,
+    HOME_INTERNAL_DIR_RE,
     INTERNAL_PATH_PREFIXES,
     LOCK_EXIT_CODE,
     MAX_SINGLE_SESSION_PROPOSALS,
@@ -173,8 +173,8 @@ def run_scan(args: argparse.Namespace) -> int:  # noqa: C901
                             raw_value = call_args.get(path_key)
                             if isinstance(raw_value, str) and raw_value.startswith("/"):
                                 normalized_path = raw_value.replace("\\", "/")
-                                if normalized_path.startswith(INTERNAL_PATH_PREFIXES) or any(
-                                    marker in normalized_path for marker in INTERNAL_PATH_MARKERS
+                                if normalized_path.startswith(INTERNAL_PATH_PREFIXES) or HOME_INTERNAL_DIR_RE.search(
+                                    normalized_path
                                 ):
                                     continue
                                 scanned_workspaces.add(raw_value)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from .constants import (
     CONFIG_CMD_RE,
     CORRECTION_RE,
     DIRECTIVE_RE,
+    FAILED_EXIT_CODE_RE,
     FENCED_BLOCK_RE,
     HOME_PREFIX_RE,
     HTML_COMMENT_RE,
@@ -158,7 +160,8 @@ def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[st
 
     model_turn_index = 0
     prev_was_model_or_abnormal = False
-    pending_tool_class: str | None = None
+    pending_tool_classes: deque[str | None] = deque()
+    last_error_class: str | None = None
     consecutive_error_class: str | None = None
     consecutive_error_count = 0
     cluster_failures = 0
@@ -190,7 +193,8 @@ def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[st
             cluster_failures = 0
             consecutive_error_class = None
             consecutive_error_count = 0
-            pending_tool_class = None
+            pending_tool_classes.clear()
+            last_error_class = None
             raw_content = record.get("content")
             if isinstance(raw_content, str) and model_turn_index > 0:
                 stripped = strip_for_pushback_check(raw_content)
@@ -239,15 +243,16 @@ def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[st
             else:
                 serial_run = 0
 
+            pending_tool_classes.clear()
             for tool_name, args in tool_calls:
                 if tool_name in WRITE_TOOL_NAMES:
-                    # Source edit resets TDD Red-Green retry state.
+                    # Source edit resets TDD Red-Green retry state without dropping queued non-write classes.
                     consecutive_error_class = None
                     consecutive_error_count = 0
                     cluster_failures = 0
-                    pending_tool_class = None
+                    pending_tool_classes.append(None)
                 elif tool_name == "read_file":
-                    pending_tool_class = "read_file"
+                    pending_tool_classes.append("read_file")
                     offset = args.get("ByteOffset")
                     if not (isinstance(offset, int) and offset > 0):
                         path_key = str(args.get("Path") or "")
@@ -257,16 +262,20 @@ def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[st
                             end_line: int | float = end_val if end_val is not None else float("inf")
                             reads_by_path.setdefault(path_key, []).append((start_line, end_line))
                 elif tool_name == "run_command":
-                    pending_tool_class = f"run_command:{_command_class(str(args.get('CommandLine') or ''))}"
+                    cmd_class = f"run_command:{_command_class(str(args.get('CommandLine') or ''))}"
+                    pending_tool_classes.append(cmd_class)
+                    last_error_class = cmd_class
                 else:
-                    pending_tool_class = tool_name
+                    pending_tool_classes.append(tool_name)
+                    last_error_class = tool_name
 
             model_turn_index += 1
             prev_was_model_or_abnormal = True
             continue
 
         if is_abnormal:
-            error_class = pending_tool_class or "unknown"
+            popped = pending_tool_classes.popleft() if pending_tool_classes else last_error_class
+            error_class = popped or "unknown"
             if error_class == consecutive_error_class:
                 consecutive_error_count += 1
             else:
@@ -275,12 +284,12 @@ def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[st
             if consecutive_error_count == 2:
                 repeated_errors += 1
             prev_was_model_or_abnormal = True
-        elif record_type == "GENERIC" and pending_tool_class is not None:
-            if pending_tool_class != "read_file":
+        elif record_type == "GENERIC" and pending_tool_classes:
+            tool_class = pending_tool_classes.popleft()
+            if tool_class is not None and tool_class != "read_file":
                 low = str(record.get("content") or "").lower()
-                is_failed_cmd = (
-                    ("command exited with code " in low and "command exited with code 0" not in low)
-                    or "encountered error in tool execution" in low
+                is_failed_cmd = bool(
+                    FAILED_EXIT_CODE_RE.search(low) or "encountered error in tool execution" in low
                 )
                 if (
                     "there were sandbox errors" in low
@@ -289,14 +298,21 @@ def detect_root_signals(root_bundle: dict[str, Any], repo_root: Path) -> dict[st
                         is_failed_cmd
                         and any(
                             tok in low
-                            for tok in ("permission denied", "eacces", "read-only file system", "sandbox", "not allowed")
+                            for tok in (
+                                "permission denied",
+                                "eacces",
+                                "read-only file system",
+                                "sandbox error",
+                                "sandbox:",
+                                "bwrap",
+                                "not allowed",
+                            )
                         )
                     )
                 ):
                     permission_denials += 1
             consecutive_error_class = None
             consecutive_error_count = 0
-            pending_tool_class = None
 
     for ranges in reads_by_path.values():
         if len(ranges) < 2:

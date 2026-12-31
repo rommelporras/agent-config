@@ -329,3 +329,104 @@ class TestBrainSweepRegressions(BrainSweepTestCase):
             ],
         }
         self.assertGreaterEqual(self.scanner.detect_root_signals(cluster_bundle, REPO_ROOT)["repeated_errors"], 1)
+
+    def test_parallel_turn_permission_denials_and_exit_code_regex(self) -> None:
+        bundle = {
+            "surface": "desktop",
+            "session_id": "parallel-perm",
+            "session_dir": Path("/tmp/none-dir"),
+            "is_root_session": True,
+            "child_keys": [],
+            "records": [
+                {"type": "USER_INPUT", "content": "parallel checks"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [
+                        {"name": "read_file", "args": {"Path": "/repo/desktop-permissions.md"}},
+                        {"name": "run_command", "args": {"CommandLine": "ls"}},
+                    ],
+                },
+                {
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "content": "Matches user-configured deny rule; There were sandbox errors",
+                },
+                {"type": "GENERIC", "status": "DONE", "content": "README.md"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [
+                        {"name": "run_command", "args": {"CommandLine": "mkdir /x"}},
+                        {"name": "read_file", "args": {"Path": "/repo/a.py"}},
+                    ],
+                },
+                {
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "content": "Command exited with code 1.\nRead-only file system\nCommand exited with code 0.",
+                },
+                {"type": "GENERIC", "status": "DONE", "content": "file body"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [
+                        {"name": "run_command", "args": {"CommandLine": "mkdir /y"}},
+                        {"name": "edit_file", "args": {"Path": "/repo/a.py"}},
+                    ],
+                },
+                {
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "content": "Command exited with code 1.\nPermission denied",
+                },
+                {"type": "GENERIC", "status": "DONE", "content": "edited"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [
+                        {"name": "run_command", "args": {"CommandLine": "mkdir /z1"}},
+                        {"name": "run_command", "args": {"CommandLine": "mkdir /z2"}},
+                    ],
+                },
+                {"type": "GENERIC", "status": "DONE", "content": "There were sandbox errors"},
+                {"type": "GENERIC", "status": "DONE", "content": "Matches user-configured deny rule"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest -q"}}],
+                },
+                {
+                    "type": "GENERIC",
+                    "status": "DONE",
+                    "content": "Command exited with code 1.\nAssertionError: 'sandbox' not in output",
+                },
+            ],
+        }
+        signals = self.scanner.detect_root_signals(bundle, REPO_ROOT)
+        self.assertEqual(signals["permission_denials"], 4)
+
+    def test_blocklist_keeps_client_subpaths_and_subtracts_repo_segments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            home.mkdir()
+            paths = {
+                "/work/acme-billing/.config/app.toml",
+                "/var/www/secret-client/app.py",
+                "/work/acme.corp",
+                "/other/retro/setup.sh",
+            }
+            blocklist = self.scanner.build_auto_blocklist(paths, home, REPO_ROOT)
+            self.assertIn("acme-billing", blocklist)
+            self.assertIn("secret-client", blocklist)
+            self.assertIn("acme.corp", blocklist)
+            self.assertNotIn("retro", blocklist)
+            self.assertNotIn("setup", blocklist)
+
+        cleaned = self.scanner.clean_user_input_text(
+            "See /HOME/alice: and C:\\Users\\bob\\proj\\a.py"
+        )
+        self.assertIn("~:", cleaned)
+        self.assertNotIn("/HOME/alice", cleaned)
+        self.assertNotIn("C:\\Users\\bob", cleaned)
+
+        self.assertFalse(
+            self.scanner.is_self_audit_session(
+                [{"type": "USER_INPUT", "content": "<SYSTEM_MESSAGE>/retro</SYSTEM_MESSAGE>Fix bug"}]
+            )
+        )

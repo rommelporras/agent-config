@@ -9,6 +9,7 @@ from .constants import (
     SELF_AUDIT_CMD_RE,
     SELF_AUDIT_MARKERS,
     SENTINEL_MARKER,
+    SYSTEM_MESSAGE_BLOCK_RE,
     UUID_RE,
     _RETRO,
 )
@@ -56,7 +57,7 @@ def is_self_audit_session(records: list[dict[str, Any]]) -> bool:
         record_type = record.get("type")
         content = record.get("content")
         if record_type == "USER_INPUT" and isinstance(content, str):
-            user_text = ADDITIONAL_METADATA_BLOCK_RE.sub("", content)
+            user_text = SYSTEM_MESSAGE_BLOCK_RE.sub("", ADDITIONAL_METADATA_BLOCK_RE.sub("", content))
             if any(marker in user_text for marker in SELF_AUDIT_MARKERS):
                 return True
         elif record_type == "SYSTEM_MESSAGE" and isinstance(content, str):

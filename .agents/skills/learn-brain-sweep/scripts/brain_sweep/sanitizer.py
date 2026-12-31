@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .constants import INTERNAL_PATH_MARKERS, INTERNAL_PATH_PREFIXES, STATE_SCHEMA_VERSION, UUID_RE
+from .constants import HOME_INTERNAL_DIR_RE, INTERNAL_PATH_PREFIXES, STATE_SCHEMA_VERSION, UUID_RE
 from .state import _load_json_nofollow
 
 TOP_LEVEL_PROPOSAL_KEYS = frozenset(
@@ -224,7 +224,7 @@ def _extract_workspace_slugs(raw_path: str, repo_root_name: str) -> set[str]:
     """Extract non-generic >= 4-char workspace directory slugs from a path string."""
     slugs: set[str] = set()
     normalized = raw_path.replace("\\", "/")
-    if normalized.startswith(INTERNAL_PATH_PREFIXES) or any(m in normalized for m in INTERNAL_PATH_MARKERS):
+    if normalized.startswith(INTERNAL_PATH_PREFIXES) or HOME_INTERNAL_DIR_RE.search(normalized):
         return slugs
     raw_segments = [segment.strip().lower() for segment in normalized.split("/") if segment.strip()]
     if repo_root_name and repo_root_name.lower() in raw_segments:
@@ -232,13 +232,11 @@ def _extract_workspace_slugs(raw_path: str, repo_root_name: str) -> set[str]:
     for idx, segment in enumerate(raw_segments):
         if idx > 0 and raw_segments[idx - 1] in ("home", "users"):
             continue
-        if idx == len(raw_segments) - 1 and "." in segment:
-            continue
         if (
             len(segment) >= 4
             and segment not in GENERIC_WORKSPACE_DIRS
             and re.match(r"^[a-z0-9][a-z0-9._-]+$", segment)
-            and not re.match(r"^[a-z0-9_-]+\.(?:py|md|json|sh|ts|tsx|go|yml|yaml|txt)$", segment)
+            and not re.match(r"^[a-z0-9_-]+\.(?:py|md|json|sh|ts|tsx|go|yml|yaml|txt|toml|cfg|ini|lock|log)$", segment)
         ):
             slugs.add(segment)
     return slugs
@@ -312,6 +310,14 @@ def build_auto_blocklist(scanned_workspaces: set[str], home: Path, repo_root: Pa
             except (OSError, json.JSONDecodeError):
                 pass
 
+    # Never let auto-extracted slugs shadow public agent-config path segments (explicit user blocklist still wins).
+    repo_segments = {
+        part.lower().split(".")[0]
+        for tracked_rel in (_load_tracked_files(repo_root) if repo_root.is_dir() else ())
+        for part in Path(tracked_rel).parts
+        if len(part.split(".")[0]) >= 4
+    }
+    terms -= repo_segments
     terms.update(_load_privacy_blocklist_entries(repo_root))
     return terms
 

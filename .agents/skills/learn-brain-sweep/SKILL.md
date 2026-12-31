@@ -85,6 +85,7 @@ python3 .agents/skills/learn-brain-sweep/scripts/scan_brain_sessions.py publish 
 - **Never** invoke `agy` from `learn-brain-sweep` scripts, tests, or subagents (even though offline `agy` validation is allowed repo-wide).
 - **Never** commit `sidecar.json`, `.local/privacy-blocklist.txt`, or anything from `<state-dir>/`.
 - **Never** add `~/.gemini/` or `~/.local/state/` to Desktop `Projects → agent-config → Folders` (exposes OAuth tokens and `transcript_full.jsonl` as workspace roots); approve the single unsandboxed scanner command interactively, or use least-privilege `sidecar.json` `access_grants` for unattended `/automation`.
+- List any private repository name that matches a common directory word (such as `sentinel`, `reports`, `tasks`, `tools`, or `plans`) in gitignored `.local/privacy-blocklist.txt` so it is always blocked even when excluded from auto-extracted workspace slugs.
 
 ## Local Desktop `/automation` Template (Never Committed)
 

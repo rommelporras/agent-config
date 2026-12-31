@@ -24,8 +24,11 @@ SELF_AUDIT_MARKERS = (
     SENTINEL_MARKER,
 )
 SELF_AUDIT_CMD_RE = re.compile(r"(?:^|[\s/\"'])(?:scan_brain_sessions\.py|analyze_usage\.py)\b")
-INTERNAL_PATH_PREFIXES = ("/tmp/", "/var/", "/usr/", "/etc/", "/proc/", "/dev/")
-INTERNAL_PATH_MARKERS = ("/.gemini/", "/.local/", "/.cache/", "/.config/")
+INTERNAL_PATH_PREFIXES = ("/tmp/", "/usr/", "/etc/", "/proc/", "/dev/")
+HOME_INTERNAL_DIR_RE = re.compile(
+    r"(?:/(?:home|Users)/[^/]+|[A-Za-z]:/Users/[^/]+|/mnt/[A-Za-z]/Users/[^/]+)/\.(?:gemini|local|cache|config)(?:/|$)",
+    re.IGNORECASE,
+)
 REPO_RELATIVE_PREFIXES = ("shared/", "antigravity/", ".agents/", "claude/", "codex/", "tests/")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 DIRECTIVE_RE = re.compile(r"\b(?:always|never|from now on|in all repos)\b", re.IGNORECASE)
@@ -46,7 +49,11 @@ HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 SYSTEM_MESSAGE_BLOCK_RE = re.compile(r"<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>", re.DOTALL | re.IGNORECASE)
 ADDITIONAL_METADATA_BLOCK_RE = re.compile(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", re.DOTALL | re.IGNORECASE)
 USER_REQUEST_TAG_RE = re.compile(r"</?USER_REQUEST>", re.IGNORECASE)
-HOME_PREFIX_RE = re.compile(r"/(?:home|Users)/[^/\s\"']+")
+HOME_PREFIX_RE = re.compile(
+    r"(?:/mnt/[A-Za-z]/Users/[^/\\\s\"':]+|/(?:home|Users)/[^/\\\s\"':]+|[A-Za-z]:\\Users\\[^/\\\s\"':]+)",
+    re.IGNORECASE,
+)
+FAILED_EXIT_CODE_RE = re.compile(r"^command exited with code (?!0\b)\d+", re.MULTILINE | re.IGNORECASE)
 FENCED_BLOCK_RE = re.compile(r"```.*?```", re.DOTALL)
 MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
