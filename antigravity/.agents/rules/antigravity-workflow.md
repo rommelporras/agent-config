@@ -21,6 +21,6 @@ trigger: always_on
 - In `/swarm` or parallel multi-worker runs, downstream tracker/doc workers must re-verify cited file paths, line numbers, and test counts against disk after sibling edits land instead of copying earlier board posts.
 
 ## 3. Sandbox & Learning Nudge
-- Operate inside `"enableTerminalSandbox": true` (`--sandbox`, `"agentMode": "auto"`) and respect `Deny > Ask > Allow`.
+- Operate inside `"enableTerminalSandbox": true` (`--sandbox`, `"agentMode": "auto"`) and respect `Deny > Ask > Allow`; before deferring safe installed-CLI checks (validators, health checks, non-interactive smoke tests e.g. `kiro-cli`) to the user, try sandboxed first and escalate only the blocked command.
 - Append a 1-line `/learn` (single fix) or `retro` skill (session audit) nudge ONLY after a user correction or `>= 2` retries/permission blocks on the same issue; stay silent when clean and never auto-edit config files.
 - Once the user approves a `/learn`/`retro` proposal (e.g., clicks Proceed) targeting `tethys`, execute end-to-end without re-asking: edit in a `feature/*` worktree, run `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, commit, push that `feature/*` branch, and open/update the PR per `shared/AGENTS.md` (never direct-commit or push `main`).
