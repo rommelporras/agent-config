@@ -49,7 +49,7 @@ Run this to push:
 ```
 
 Rules:
-- **Never suggest or use `--force`, `-f`, `--force-with-lease`, or `--force-if-includes`** unless explicitly instructed by the user (and never on `main`/`master`).
+- **Never suggest or use `--force`, `-f`, `--force-with-lease`, or `--force-if-includes`** (matches the unconditional force-push ban in `shared/AGENTS.md`).
 - Wait for the user to confirm the push completed before proceeding to the next remote.
 
 ## Step 4 — Report results
@@ -66,5 +66,5 @@ Push Results:
 ## Hard stops
 
 - **No remotes configured** — stop immediately.
-- **Force push** — never add force-push flags without explicit user instruction.
+- **Force push** — never add `--force`, `-f`, `--force-with-lease`, or `--force-if-includes` (forbidden by `shared/AGENTS.md`).
 - **Policy hard block** — if `CLAUDE.md` or `AGENTS.md` forbids pushing the current branch, stop and explain.

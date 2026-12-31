@@ -36,7 +36,7 @@ agy agents
 ./tests/run_tests.sh
 ```
 
-Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` (and colon-separated `AGY_EXTRA_TRUSTED_WORKSPACES` if needed), and run `./setup.sh`.
+Alternatively, copy `.env.example` to `.env.local`, set `AGY_PRIMARY_WORKSPACE` (and colon-separated `AGY_EXTRA_TRUSTED_WORKSPACES` if needed), and run `./setup.sh --materialize-only && ../setup.sh`.
 
 ---
 
@@ -65,7 +65,7 @@ agent-config/antigravity/
 │   ├── rules/
 │   │   ├── antigravity-workflow.md      # Antigravity orchestrator, subagent & sandbox rules
 │   │   └── shared-standards.md          # Generated from ../shared/AGENTS.md by ../setup.sh (gitignored)
-│   └── mcp_config.json -> .local/mcp_config.json  # Generated locally by setup.sh (gitignored)
+│   └── mcp_config.json -> .local/mcp_config.json  # Standalone setup.sh only (gitignored; not created in agent-config)
 ├── docs/
 │   ├── TODO.md                          # Active session handoff & improvement backlog
 │   ├── architecture-and-safety.md       # Precedence, symlinks, sandbox, deny matrix & test suite
@@ -132,15 +132,15 @@ When installed via root `../setup.sh`, roll back a specific run using its printe
 ../setup.sh --rollback "$backup_dir"
 ```
 
-To manually unlink global Antigravity configurations:
+To manually remove global Antigravity symlinks (prefer `../setup.sh --rollback` above because `~/.gemini/antigravity-cli/settings.json` is a `0600` key-merged regular file preserving runtime keys, not a symlink):
 
 ```bash
-rm -f ~/.gemini/antigravity-cli/settings.json \
-      ~/.gemini/config/mcp_config.json \
+rm -f ~/.gemini/config/mcp_config.json \
       ~/.gemini/config/hooks.json \
-      ~/.gemini/config/skills/* \
       ~/.gemini/config/rules \
-      ~/.gemini/config/agents && rmdir ~/.gemini/config/skills
+      ~/.gemini/config/agents
+for link in ~/.gemini/config/skills/*; do [ -L "$link" ] && rm -f "$link"; done
+rmdir ~/.gemini/config/skills 2>/dev/null || true
 ```
 
 ---
