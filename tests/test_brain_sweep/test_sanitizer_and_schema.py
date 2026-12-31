@@ -1,4 +1,4 @@
-"""Proposal schema validation, sanitizer bypass defenses, and blocklist confinement tests."""
+"""Sanitizer bypass defenses, runtime/blocklist screening, and symlink confinement tests."""
 
 from __future__ import annotations
 
@@ -8,91 +8,12 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
 from .fixtures import BrainSweepTestCase, REPO_ROOT, write_jsonl
 
 
 class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
-    """Proposal schema validation, sanitizer bypass defenses, and blocklist confinement tests."""
-
-    def test_schema_validator_closed_fields_enums_and_verification_cmd(self) -> None:
-        valid = self.scanner.validate_proposals_schema(self._valid_payload(), self.tracked_files)
-        self.assertEqual(len(valid), 1)
-
-        # Allowed new skill / rule paths even if not yet tracked.
-        for allowed_new in (
-            ".agents/skills/new-helper/SKILL.md",
-            "shared/skills/new-shared/SKILL.md",
-            "antigravity/skills/new-agy/SKILL.md",
-            "antigravity/.agents/rules/new-rule.md",
-        ):
-            self.assertEqual(
-                len(
-                    self.scanner.validate_proposals_schema(
-                        self._valid_payload(self._valid_proposal(target_path=allowed_new)),
-                        self.tracked_files,
-                    )
-                ),
-                1,
-            )
-
-        bad_payloads: list[tuple[str, dict[str, Any]]] = [
-            ("unknown_top_key", {**self._valid_payload(), "extra": 1}),
-            ("unknown_proposal_key", self._valid_payload(self._valid_proposal(extra_field="x"))),
-            ("blind_verifier_not_pass", self._valid_payload(self._valid_proposal(blind_verifier="FAIL"))),
-            ("bad_topic_slug", self._valid_payload(self._valid_proposal(topic_slug="Bad_Slug!"))),
-            ("bad_signal_class", self._valid_payload(self._valid_proposal(signal_class="unknown"))),
-            ("bad_enforcement_level", self._valid_payload(self._valid_proposal(enforcement_level="hook"))),
-            ("bad_verification_prefix", self._valid_payload(self._valid_proposal(verification_cmd="rm -rf /tmp"))),
-            ("verification_semicolon", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat; id"))),
-            ("verification_and", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat && id"))),
-            ("verification_pipe", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat | cat"))),
-            ("verification_backtick", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat `id`"))),
-            ("verification_cmdsub", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat $(id)"))),
-            ("verification_redir", self._valid_payload(self._valid_proposal(verification_cmd="git diff --stat > out"))),
-            (
-                "missing_ablation_offset",
-                self._valid_payload(
-                    self._valid_proposal(estimated_always_on_token_delta=20, ablation_offset_target="")
-                ),
-            ),
-            (
-                "untracked_target",
-                self._valid_payload(self._valid_proposal(target_path="random/outside.md")),
-            ),
-            (
-                "blockquote",
-                self._valid_payload(self._valid_proposal(pattern_summary="> quoted transcript line here")),
-            ),
-            (
-                "long_quoted_span",
-                self._valid_payload(
-                    self._valid_proposal(pattern_summary='Saw "' + ("a" * 35) + '" in session.')
-                ),
-            ),
-            (
-                "long_code_fence",
-                self._valid_payload(
-                    self._valid_proposal(proposed_change="```\nl1\nl2\nl3\nl4\nl5\n```")
-                ),
-            ),
-            (
-                "url_in_text",
-                self._valid_payload(self._valid_proposal(root_cause="See https://example.com/path for details.")),
-            ),
-            (
-                "html_comment",
-                self._valid_payload(self._valid_proposal(proposed_change="Note <!-- hidden --> change.")),
-            ),
-            (
-                "granular_timestamp",
-                self._valid_payload(self._valid_proposal(pattern_summary="Failed repeatedly at 14:23 in session.")),
-            ),
-        ]
-        for label, payload in bad_payloads:
-            with self.subTest(case=label), self.assertRaises(ValueError):
-                self.scanner.validate_proposals_schema(payload, self.tracked_files)
+    """Sanitizer bypass defenses, runtime/blocklist screening, and symlink confinement tests."""
 
     def test_sanitizer_catches_split_fragment_secrets_pii_entropy_and_attribution(self) -> None:
         runtime_terms = {"janedoe", "workstation99", "j.doe@example.org"}
@@ -140,6 +61,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
         self.assertTrue(clean_ok)
         self.assertIsNone(clean_cat)
 
+
     def test_auto_blocklist_handles_missing_cli_settings_and_blocks_sibling_slugs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -168,6 +90,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
                 ok, category = self.scanner.sanitize_proposal(proposal, blocklist, self.tracked_files, set())
                 self.assertFalse(ok)
                 self.assertEqual(category, "blocklist_term")
+
 
     def test_scan_and_publish_wire_transcript_workspace_blocklist_in_memory(self) -> None:
         import argparse
@@ -237,6 +160,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
                 )
             self.assertIn("held back: blocklist_term", buf.getvalue())
 
+
     def test_validator_and_sanitizer_bypass_regressions(self) -> None:
         # 1. Exact path segment match for agent-config (not substring).
         self.assertIn(
@@ -294,6 +218,7 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
                 self.tracked_files,
             )
 
+
     def test_critical_2_ephemeral_blocklist_fails_closed(self) -> None:
         import contextlib
         import io
@@ -331,29 +256,6 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
                 reports_dir = state_dir / "reports"
                 self.assertEqual(list(reports_dir.glob("*.md")) if reports_dir.exists() else [], [])
 
-    def test_important_7_trailing_newline_regexes_rejected(self) -> None:
-        self.assertIsNone(self.scanner.ISSUE_REPO_RE.match("octo/repo\n"))
-        self.assertIsNone(self.scanner.TOPIC_SLUG_RE.match("valid-slug\n"))
-        self.assertIsNone(self.scanner.ALLOWED_NEW_TARGET_RES[0].match("shared/skills/foo/SKILL.md\n"))
-        self.assertIsNone(self.scanner.ALLOWED_NEW_TARGET_RES[1].match("antigravity/.agents/rules/foo.md\n"))
-
-        for field, bad_val in (
-            ("sweep_id", "20261230-120000-abcdef01\n"),
-            ("target_anchor", "audit-dimensions\n"),
-            ("topic_slug", "valid-slug\n"),
-        ):
-            payload = {
-                "schema_version": "1",
-                "sweep_id": "20261230-120000-abcdef01",
-                "contributing_sessions": ["desktop:" + "a" * 64],
-                "proposals": [self._valid_proposal()],
-            }
-            if field == "sweep_id":
-                payload["sweep_id"] = bad_val
-            else:
-                payload["proposals"][0][field] = bad_val
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                self.scanner.validate_proposals_schema(payload, self.tracked_files)
 
     def test_safe_minors_ipv6_and_written_by_prose(self) -> None:
         for bad_text in ("Loopback ::1 refused", "Link-local fe80:: seen", "Written by Claude"):
@@ -381,52 +283,6 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
         self.assertFalse(fp_ok)
         self.assertNotEqual(fp_cat, "ipv6")
 
-    def test_final_review_target_line_re_matches_stripped_rendered_body(self) -> None:
-        proposal = self._valid_proposal("target-re-match")
-        fp = self.scanner.compute_fingerprint(
-            proposal["target_path"], proposal["target_anchor"], proposal["topic_slug"]
-        )
-        rendered = self.scanner.render_issue_body(proposal, fp)
-        stripped = "\n".join(
-            line
-            for line in rendered.splitlines()
-            if "Fingerprint:" not in line and "learn-brain-sweep:fp=" not in line
-        )
-        matched = self.scanner.match_existing_issue(
-            proposal, fp, [{"number": 42, "state": "open", "body": stripped}]
-        )
-        self.assertIsNotNone(matched)
-        assert matched is not None
-        self.assertEqual(matched["number"], 42)
-
-        no_backticks = (
-            f"Target: {proposal['target_path']} (anchor: {proposal['target_anchor']})\n"
-            f"Topic: {proposal['topic_slug']}\n"
-        )
-        matched_plain = self.scanner.match_existing_issue(
-            proposal, fp, [{"number": 43, "state": "open", "body": no_backticks}]
-        )
-        self.assertIsNotNone(matched_plain)
-        assert matched_plain is not None
-        self.assertEqual(matched_plain["number"], 43)
-
-        no_anchor = f"Target: `{proposal['target_path']}`\nTopic: `{proposal['topic_slug']}`\n"
-        matched_no_anchor = self.scanner.match_existing_issue(
-            proposal, fp, [{"number": 44, "state": "open", "body": no_anchor}]
-        )
-        self.assertIsNotNone(matched_no_anchor)
-        assert matched_no_anchor is not None
-        self.assertEqual(matched_no_anchor["number"], 44)
-
-        wrong_prefix = (
-            f"Target: `{proposal['target_path']}.bak` (anchor: `{proposal['target_anchor']}`)\n"
-            f"Topic: `{proposal['topic_slug']}`\n"
-        )
-        self.assertIsNone(
-            self.scanner.match_existing_issue(
-                proposal, fp, [{"number": 45, "state": "open", "body": wrong_prefix}]
-            )
-        )
 
     def test_audit_blocklist_monorepo_paths_and_symlink_proposals_and_cwd_root(self) -> None:
         import contextlib
@@ -474,6 +330,30 @@ class TestBrainSweepSanitizerAndSchema(BrainSweepTestCase):
             pub_args = parser.parse_args(["publish", "--proposals-file", str(target), "--repo-root", str(fake_repo)])
             self.assertEqual(scan_args.repo_root, fake_repo)
             self.assertEqual(pub_args.repo_root, fake_repo)
+
+    def test_auto_blocklist_rejects_symlink_settings_and_handles_non_dict_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            cli_dir = home / ".gemini" / "antigravity-cli"
+            cli_dir.mkdir(parents=True)
+            fake_repo = root / "agent-config"
+            (fake_repo / ".local").mkdir(parents=True)
+
+            target_settings = root / "outside_settings.json"
+            target_settings.write_text(
+                json.dumps({"trustedWorkspaces": ["/work/symlink-secret-repo"]}),
+                encoding="utf-8",
+            )
+            (cli_dir / "settings.json").symlink_to(target_settings)
+            (fake_repo / ".local" / "mcp_config.json").write_text("[]", encoding="utf-8")
+
+            blocklist = self.scanner.build_auto_blocklist(set(), home, fake_repo)
+            self.assertNotIn("symlink-secret-repo", blocklist)
+
+            (cli_dir / "settings.json").unlink()
+            (cli_dir / "settings.json").write_text(json.dumps({"trustedWorkspaces": None}), encoding="utf-8")
+            self.assertEqual(self.scanner.build_auto_blocklist(set(), home, fake_repo), set())
 
 
 if __name__ == "__main__":

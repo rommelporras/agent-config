@@ -45,15 +45,13 @@ from .github_dedup import (
     match_existing_issue,
     render_issue_body,
 )
-from .github_publish import (
+from .github_publish import _execute_github_publish, _preflight_github_target
+from .outbox import (
     _collect_started_isos,
-    _execute_github_publish,
     _is_valid_retry_proposal,
-    _preflight_github_target,
     _queue_and_collect_outbox_items,
 )
-from .publisher import _persist_local_digest, run_publish
-from .sanitizer import (
+from .proposal_schema import (
     ALLOWED_ENFORCEMENT_LEVELS,
     ALLOWED_NEW_TARGET_RES,
     ALLOWED_SIGNAL_CLASSES,
@@ -62,6 +60,10 @@ from .sanitizer import (
     PROPOSAL_KEYS,
     TOP_LEVEL_PROPOSAL_KEYS,
     TOPIC_SLUG_RE,
+    validate_proposals_schema,
+)
+from .publisher import _persist_local_digest, run_publish
+from .sanitizer import (
     _extract_workspace_slugs,
     _load_ephemeral_blocklist_terms,
     _load_privacy_blocklist_entries,
@@ -69,7 +71,6 @@ from .sanitizer import (
     build_auto_blocklist,
     load_runtime_terms,
     sanitize_proposal,
-    validate_proposals_schema,
 )
 from .scanner import run_scan
 from .state import (
