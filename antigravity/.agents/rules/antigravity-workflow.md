@@ -5,7 +5,7 @@ trigger: always_on
 # Antigravity Workflow & Orchestration
 
 ## 1. Orchestrator & Model Routing
-- Default to `Orchestrator (Neon)` (`gemini-pro-orchestrator-neon`). Flip `/model` Planner to `Argon` (`Orchestrator (Argon)`) for shared base-layer refactors, complex state logic, or security audits. Never pass `--effort` with Orchestrator.
+- Default to `Orchestrator (Neon)` (`gemini-pro-orchestrator-neon`). Use standalone `Gemini Neon (High)` for shared base-layer refactors, complex state logic, or security audits; `Gemini Neon (Medium)` otherwise. Never pass `--effort` with Orchestrator.
 - Match delegation to scope: `/boost` for one deep, test-backed bug; `run_workflow` for uniform multi-file fan-out; `/swarm` for decoupled parallel tracks.
 - **Attack the premise**: After 2 failed fixes sharing one premise (including Orchestrator 2-failure re-plans), write the shared premise down in one sentence and falsify it directly before attempting a 3rd fix.
 - When `SessionStart` surfaces `.kiro/steering/*.md` in an external workspace, read them read-only and never write Antigravity-only files into `$KIRO_CONFIG_ROOT`.
