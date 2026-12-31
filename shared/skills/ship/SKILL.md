@@ -45,9 +45,9 @@ Run on `main` (either directly or after Stage 1 for a milestone/release).
    - Abort if `v<VERSION>` already exists locally (`git tag -l "v<VERSION>"`) or on `origin` (`git ls-remote --tags origin "refs/tags/v<VERSION>"`).
 3. **Version-File Sync Check**:
    - Inspect user-facing version declarations (`package.json`, `pyproject.toml`, `cmd/*/main.go`, `README.md`, etc.) and sync them only when they do not conflict with test-asserted internal milestone/protocol constants; re-run affected tests if any code or config version file changes.
-4. **Draft Release Notes & Confirmation Gate**:
+4. **Draft Release Notes**:
    - Group commits since the last tag (or initial release) into Keep a Changelog categories (`Added`, `Changed`, `Fixed`, omitting empty sections) with human-readable bullets and **zero** AI attribution.
-   - Present a compact Release Plan (`Version`, `Title` as `v<VERSION> - <Short Title>`, `Version files`, `CHANGELOG.md` action, `Remote`, and preview notes) and **wait for explicit user confirmation** before mutating `main`, tags, or GitHub Releases.
+   - Print a compact Release Plan (`Version`, `Title` as `v<VERSION> - <Short Title>`, `Version files`, `CHANGELOG.md` action, `Remote`, and preview notes) and pause only if the bump is an ambiguous major (e.g., `0.x -> 1.0` or an unrequested `BREAKING CHANGE` major). Invoking `/ship` explicitly authorizes the rest of the pipeline through merge, tag, push, and GitHub Release once verification and CI pass.
 5. **Update/Create `CHANGELOG.md` & Tag (Sequential)**:
    - Resolve slug cleanly via `REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)`.
    - If `CHANGELOG.md` is absent, initialize it with the Keep a Changelog + SemVer header; otherwise prepend `## [v<VERSION>](https://github.com/<REPO>/releases/tag/v<VERSION>) - YYYY-MM-DD`.
@@ -56,9 +56,9 @@ Run on `main` (either directly or after Stage 1 for a milestone/release).
 6. **Push & Verify Remote Tag**:
    - Run `git push origin main && git push origin v<VERSION>` (never `--force`).
    - If `git push origin main` is rejected by branch protection (e.g., `GH013` requiring pull requests):
-     1. Delete the unpushed local tag: `git tag -d v<VERSION>`.
-     2. Run `git fetch origin` and confirm `git log --oneline origin/main..HEAD` shows only the release commit; then move it to `feature/release-v<VERSION>` and rewind local `main` cleanly (`git checkout -b feature/release-v<VERSION> HEAD && git branch -f main origin/main`; never `git reset --hard` or `git push --force`).
-     3. Run `git push -u origin feature/release-v<VERSION>`, open a ready-for-review PR (`gh pr create`), run `gh pr checks --watch` if `.github/workflows/` exists, and respect repo rules requiring maintainer merge (otherwise merge on green using the configured merge method).
+     1. Run `git fetch origin`, confirm `git log --oneline origin/main..HEAD` shows only the release commit, and confirm `feature/release-v<VERSION>` does not already exist locally or on `origin`; halt without deleting the tag if anything diverges.
+     2. Delete the unpushed local tag (`git tag -d v<VERSION>`), move the release commit to `feature/release-v<VERSION>`, and rewind local `main` cleanly (`git checkout -b feature/release-v<VERSION> HEAD && git branch -f main origin/main`; never `git reset --hard` or `git push --force`).
+     3. Run `git push -u origin feature/release-v<VERSION>`, open a ready-for-review PR (`gh pr create`), run `gh pr checks --watch` if `.github/workflows/` exists (otherwise check `gh pr checks` for external checks), and halt on any failure. Once checks pass, inspect allowed merge methods (`gh repo view --json squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed`) and merge history (`git log --first-parent --oneline -n 10`), then merge using the repository's configured method with `--delete-branch` (stop cleanly if GitHub blocks merge due to a required approving review or other branch-protection/merge block).
      4. After merge, run `git checkout main && git pull --ff-only origin main`, re-create `git tag -a v<VERSION> -m "v<VERSION> - <Short Title>"` on merged `main`, and run `git push origin v<VERSION>` (delete the local `feature/release-v<VERSION>` branch afterwards if still present).
    - If `git push` fails due to missing credentials in the agent shell, **stop cleanly**, print `git push origin main && git push origin v<VERSION>` for the user's terminal, and resume Step 7 once confirmed.
    - Verify the tag is on `origin` (`git ls-remote origin "refs/tags/v<VERSION>"`) before creating the GitHub Release.
@@ -78,6 +78,6 @@ Run on `main` (either directly or after Stage 1 for a milestone/release).
 ## Hard Stops
 - Dirty working tree or failing verification/CI gate
 - Local or remote tag collision (never overwrite an existing tag)
-- Missing explicit user confirmation before Stage 2 mutations
+- Unconfirmed ambiguous major (e.g., `0.x -> 1.0` or an unrequested `BREAKING CHANGE` major) bump or branch-protection/merge block
 - Any `--force` push or unverified remote tag
 - Any AI attribution in PRs, `CHANGELOG.md`, tags, commits, or release notes
