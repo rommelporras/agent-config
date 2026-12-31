@@ -18,8 +18,9 @@ trigger: always_on
   - `upgrade-provenance-reviewer`: persisted data, schema defaults, identity, upgrades
   - `state-transition-reviewer`: locks, authorization, revisions, limits, async editors
   - `delivery-boundary-reviewer`: CLI, HTTP, browser, filesystem, clipboard, export boundaries
+- In `/swarm` or parallel multi-worker runs, downstream tracker/doc workers must re-verify cited file paths, line numbers, and test counts against disk after sibling edits land instead of copying earlier board posts.
 
 ## 3. Sandbox & Learning Nudge
 - Operate inside `"enableTerminalSandbox": true` (`--sandbox`, `"agentMode": "auto"`) and respect `Deny > Ask > Allow`.
 - Append a 1-line `/learn` (single fix) or `retro` skill (session audit) nudge ONLY after a user correction or `>= 2` retries/permission blocks on the same issue; stay silent when clean and never auto-edit config files.
-- For approved `/learn`/`retro` edits to `tethys`, use `feature/*` in its source repo, run `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, and open a PR per `shared/AGENTS.md` (never direct-commit `main` or auto-push).
+- Once the user approves a `/learn`/`retro` proposal (e.g., clicks Proceed) targeting `tethys`, execute end-to-end without re-asking: edit in a `feature/*` worktree, run `./antigravity/tests/run_tests.sh` and `python3 -m unittest discover -s tests -v`, commit, push that `feature/*` branch, and open/update the PR per `shared/AGENTS.md` (never direct-commit or push `main`).
