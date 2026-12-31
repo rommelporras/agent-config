@@ -40,13 +40,24 @@ class UnitResult:
     stderr: str
 
 
+def _has_package_chain(module_dir: Path, tests_root: Path) -> bool:
+    """Match unittest discover: nested directories must be packages with __init__.py."""
+    current = module_dir
+    while current != tests_root:
+        if not (current / "__init__.py").is_file():
+            return False
+        current = current.parent
+    return True
+
+
 def discover_test_units(tests_dir: Path) -> list[TestUnit]:
-    """Discover top-level and direct subpackage test modules deterministically."""
+    """Discover top-level and package test modules deterministically."""
     resolved_tests_dir = tests_dir.resolve()
-    candidates = sorted(resolved_tests_dir.glob("test_*.py")) + sorted(resolved_tests_dir.glob("*/test_*.py"))
     units: list[TestUnit] = []
-    for candidate in candidates:
+    for candidate in sorted(resolved_tests_dir.rglob("test_*.py")):
         if not candidate.is_file():
+            continue
+        if not _has_package_chain(candidate.parent, resolved_tests_dir):
             continue
         rel_name = candidate.relative_to(resolved_tests_dir).as_posix()
         units.append(
@@ -61,9 +72,9 @@ def discover_test_units(tests_dir: Path) -> list[TestUnit]:
 
 
 def parse_tests_run_count(stderr: str) -> int:
-    """Extract the unittest executed-test count from stderr."""
+    """Extract the final unittest executed-test count from stderr."""
     matches = RAN_TESTS_PATTERN.findall(stderr)
-    return sum(int(count) for count in matches)
+    return int(matches[-1]) if matches else 0
 
 
 def execute_test_unit(unit: TestUnit) -> UnitResult:
@@ -81,7 +92,7 @@ def execute_test_unit(unit: TestUnit) -> UnitResult:
         unit.pattern,
     ]
     start_time = time.monotonic()
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    completed = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
     elapsed_seconds = time.monotonic() - start_time
     return UnitResult(
         unit=unit,

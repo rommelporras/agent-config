@@ -189,12 +189,12 @@ class TestConfigsAndSchemas(unittest.TestCase):
         for rel_path in json_paths:
             with self.subTest(path=rel_path):
                 parsed_json: Any = json.loads((MONOREPO_ROOT / rel_path).read_text(encoding="utf-8"))
-                self.assertIsNotNone(parsed_json)
+                self.assertIsInstance(parsed_json, (dict, list))
 
         for rel_path in yaml_paths:
             with self.subTest(path=rel_path):
                 parsed_yaml: Any = yaml.safe_load((MONOREPO_ROOT / rel_path).read_text(encoding="utf-8"))
-                self.assertIsNotNone(parsed_yaml)
+                self.assertIsInstance(parsed_yaml, (dict, list))
 
         for rel_path in toml_paths:
             with self.subTest(path=rel_path):

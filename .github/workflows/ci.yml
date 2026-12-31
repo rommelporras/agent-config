@@ -10,7 +10,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: "${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}"
+  group: "${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -34,6 +34,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          cache-suffix: lint
 
       - name: Install Ruff and Mypy
         run: uv pip install --system ruff==0.17.8 mypy==2.5.0
@@ -99,6 +100,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          cache-suffix: antigravity-tests
 
       - name: Install Python test dependencies
         run: uv pip install --system pyyaml==6.0.5 jsonschema==4.26.0
@@ -137,6 +139,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
+          cache-suffix: root-tests
 
       - name: Install Python test dependencies
         run: uv pip install --system pyyaml==6.0.5
