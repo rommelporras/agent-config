@@ -78,7 +78,7 @@ Open **Settings (`Ctrl + ,`) → AGENT → Permissions → Advanced → Tool per
    ```
 4. **`gh` PR & release mutations** (`gh pr create`, `gh pr merge`, `gh release create`; keeps read-only `gh pr view|list|checks` and `gh repo view` unprompted):
    ```text
-   regex:\bgh\b[^;&|\n]*\b(pr\s+(create|merge)|release\s+create)\b
+   regex:\bgh\b[^;&|\n]*\b(pr(\s+(-R|--repo)(=\S+|\s+\S+))*\s+(create|merge)|release(\s+(-R|--repo)(=\S+|\s+\S+))*\s+create)\b
    ```
 
 *(Optional extra **`Deny`** rule for pipe-to-shell installers: `regex:(^|[;&|]\s*)(curl|wget)\b.*\|\s*(ba|z)?sh\b`)*

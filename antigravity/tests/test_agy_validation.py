@@ -358,14 +358,19 @@ class TestAgyValidationPolicyAndPermissions(unittest.TestCase):
 
         for prompted_cmd in (
             "gh pr create --title x",
+            "gh pr -R owner/repo create --title x",
             "gh pr merge 12 --merge",
+            "gh pr --repo=owner/repo merge 12",
             "gh release create v0.5.0",
+            "gh release -R owner/repo create v0.5.0",
+            "echo hi && gh pr merge 12",
         ):
             self.assertIsNotNone(compiled.search(prompted_cmd), f"Ask #4 regex failed to match: {prompted_cmd!r}")
 
         for unprompted_cmd in (
             "gh pr view 12",
             "gh pr list",
+            "gh pr checks 12",
             "gh repo view",
             "gh issue list",
         ):

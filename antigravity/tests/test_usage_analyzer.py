@@ -3,10 +3,10 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-import sys
 from typing import Any
 
 from schemas import PROJECT_ROOT
@@ -259,6 +259,12 @@ class TestUsageAnalyzer(unittest.TestCase):
                 text=True,
             )
             self.assertNotEqual(neg_res.returncode, 0, "Expected CLI to reject --limit -1")
+            zero_res = subprocess.run(
+                [script, "--brain-dir", str(brain), "--limit", "0"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(zero_res.returncode, 0, zero_res.stderr)
             with self.assertRaises(ValueError):
                 collect_transcripts(brain, days=None, limit=-1)
 
